@@ -17,6 +17,7 @@ import com.joyee.player.data.PlaylistRepository
 import com.joyee.player.data.PreferencesStore
 import com.joyee.player.debug.DebugLogger
 import com.joyee.player.model.TrackItem
+import com.joyee.player.storage.AudioFileScanner
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -39,6 +40,7 @@ class PlayerControllerManager(
     private var controllerFuture: ListenableFuture<MediaController>? = null
     private var controller: MediaController? = null
     private var progressJob: Job? = null
+    private var queueEnrichJob: Job? = null
 
     fun connect() {
         if (controllerFuture != null) return
@@ -73,6 +75,7 @@ class PlayerControllerManager(
             runCatching { repository.getTracks(JoyeeDatabaseHelper.DEFAULT_QUEUE_PLAYLIST_ID) }
                 .getOrDefault(emptyList())
                 .filter { File(it.filePath).exists() }
+                .let { repository.enrichTracksFromCache(it) }
         }
         if (savedTracks.isEmpty()) return
 
@@ -97,6 +100,7 @@ class PlayerControllerManager(
             "Controller",
             "Restored ${savedTracks.size} tracks, index #$safeIndex @ ${resumePosMs}ms"
         )
+        scheduleQueueMetadataEnrichment(savedTracks)
     }
 
     fun playTracks(tracks: List<TrackItem>, startIndex: Int) {
@@ -129,6 +133,7 @@ class PlayerControllerManager(
         DebugLogger.i("Controller", "Queued ${tracks.size} tracks, starting #$safeIndex '${tracks[safeIndex].displayName}'")
 
         persistDefaultQueue(tracks)
+        scheduleQueueMetadataEnrichment(tracks)
     }
 
     fun appendToQueue(tracks: List<TrackItem>, deduplicate: Boolean = true) {
@@ -151,6 +156,7 @@ class PlayerControllerManager(
             )
         }
         persistDefaultQueue(updated)
+        scheduleQueueMetadataEnrichment(updated)
         DebugLogger.i("Controller", "Appended ${toAdd.size} tracks to queue")
     }
 
@@ -259,10 +265,70 @@ class PlayerControllerManager(
             }
         }
         progressJob?.cancel()
+        queueEnrichJob?.cancel()
         controllerFuture?.let { MediaController.releaseFuture(it) }
         controllerFuture = null
         controller = null
         scope.cancel()
+    }
+
+    private fun scheduleQueueMetadataEnrichment(tracks: List<TrackItem>) {
+        if (tracks.none { !it.metadataLoaded }) return
+        queueEnrichJob?.cancel()
+        queueEnrichJob = scope.launch {
+            val fromCache = withContext(Dispatchers.IO) {
+                repository.enrichTracksFromCache(tracks)
+            }
+            val cacheByPath = fromCache.filter { it.metadataLoaded }.associateBy { it.filePath }
+            if (cacheByPath.isNotEmpty()) {
+                applyEnrichedTracksToQueue(cacheByPath)
+            }
+
+            AudioFileScanner.probeTracksInBatches(
+                tracks = fromCache,
+                repository = repository,
+                batchSize = 8,
+                updatePlaylists = true
+            ) { updatedMap ->
+                applyEnrichedTracksToQueue(updatedMap)
+            }
+        }
+    }
+
+    private fun applyEnrichedTracksToQueue(updatedByPath: Map<String, TrackItem>) {
+        if (updatedByPath.isEmpty()) return
+        PlaybackStateHolder.update { st ->
+            var changed = false
+            val newQueue = st.queue.map { existing ->
+                val src = updatedByPath[existing.filePath] ?: return@map existing
+                if (existing.metadataLoaded) return@map existing
+                changed = true
+                if (existing.isCueTrack) {
+                    existing.copy(
+                        codecName = src.codecName.ifBlank { existing.codecName },
+                        sampleRate = if (src.sampleRate > 0) src.sampleRate else existing.sampleRate,
+                        channels = if (src.channels > 0) src.channels else existing.channels,
+                        bitsPerSample = if (src.bitsPerSample > 0) src.bitsPerSample else existing.bitsPerSample,
+                        bitRate = if (src.bitRate > 0L) src.bitRate else existing.bitRate,
+                        metadataLoaded = true
+                    )
+                } else {
+                    existing.copy(
+                        title = src.title.ifBlank { existing.title },
+                        artist = src.artist.ifBlank { existing.artist },
+                        album = src.album.ifBlank { existing.album },
+                        durationMs = if (src.durationMs > 0L) src.durationMs else existing.durationMs,
+                        codecName = src.codecName.ifBlank { existing.codecName },
+                        sampleRate = if (src.sampleRate > 0) src.sampleRate else existing.sampleRate,
+                        channels = if (src.channels > 0) src.channels else existing.channels,
+                        bitsPerSample = if (src.bitsPerSample > 0) src.bitsPerSample else existing.bitsPerSample,
+                        bitRate = if (src.bitRate > 0L) src.bitRate else existing.bitRate,
+                        metadataLoaded = true
+                    )
+                }
+            }
+            if (!changed) st else st.copy(queue = newQueue)
+        }
     }
 
     private fun buildMediaItem(track: TrackItem): MediaItem {

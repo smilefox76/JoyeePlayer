@@ -1,6 +1,7 @@
 package com.joyee.player.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -55,6 +56,7 @@ import com.joyee.player.data.JoyeeDatabaseHelper
 import com.joyee.player.data.PlaylistMeta
 import com.joyee.player.data.PlaylistRepository
 import com.joyee.player.model.TrackItem
+import com.joyee.player.storage.AudioFileScanner
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -97,7 +99,9 @@ fun PlaylistTab(
                 selectedPlaylistId = JoyeeDatabaseHelper.DEFAULT_QUEUE_PLAYLIST_ID
             }
             if (selectedPlaylistId != JoyeeDatabaseHelper.DEFAULT_QUEUE_PLAYLIST_ID) {
-                customTracks = withContext(Dispatchers.IO) { repository.getTracks(selectedPlaylistId) }
+                customTracks = withContext(Dispatchers.IO) {
+                    repository.enrichTracksFromCache(repository.getTracks(selectedPlaylistId))
+                }
             }
         }
     }
@@ -105,7 +109,32 @@ fun PlaylistTab(
     LaunchedEffect(Unit) { refreshPlaylists() }
     LaunchedEffect(selectedPlaylistId) {
         if (selectedPlaylistId != JoyeeDatabaseHelper.DEFAULT_QUEUE_PLAYLIST_ID) {
-            customTracks = withContext(Dispatchers.IO) { repository.getTracks(selectedPlaylistId) }
+            val loaded = withContext(Dispatchers.IO) {
+                repository.enrichTracksFromCache(repository.getTracks(selectedPlaylistId))
+            }
+            customTracks = loaded
+            AudioFileScanner.probeTracksInBatches(
+                tracks = loaded,
+                repository = repository,
+                batchSize = 8,
+                updatePlaylists = true
+            ) { updatedMap ->
+                customTracks = customTracks.map { item ->
+                    val src = updatedMap[item.filePath] ?: return@map item
+                    if (item.isCueTrack) {
+                        item.copy(
+                            codecName = src.codecName.ifBlank { item.codecName },
+                            sampleRate = if (src.sampleRate > 0) src.sampleRate else item.sampleRate,
+                            channels = if (src.channels > 0) src.channels else item.channels,
+                            bitsPerSample = if (src.bitsPerSample > 0) src.bitsPerSample else item.bitsPerSample,
+                            bitRate = if (src.bitRate > 0L) src.bitRate else item.bitRate,
+                            metadataLoaded = true
+                        )
+                    } else {
+                        src.copy(id = item.id)
+                    }
+                }
+            }
         }
     }
 
@@ -321,22 +350,24 @@ fun PlaylistTab(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clickable { onPlayTracks(groupTracks, idx) }
-                                    .padding(start = 36.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
+                                    .padding(start = 24.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
+                                TrackThumbnail(track = track, isCurrent = false, size = 38.dp)
+                                Spacer(Modifier.width(10.dp))
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         text = track.title.ifBlank { track.displayName },
                                         style = MaterialTheme.typography.bodyMedium,
                                         maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
+                                        modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE)
                                     )
                                     Text(
-                                        text = track.displayName,
+                                        text = track.formatListSubtitle(),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
+                                        modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE)
                                     )
                                 }
                             }
@@ -450,8 +481,10 @@ private fun TrackListItemRow(
             style = MaterialTheme.typography.labelMedium,
             color = if (isCurrent) MaterialTheme.colorScheme.primary
             else MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.width(28.dp)
+            modifier = Modifier.width(26.dp)
         )
+        TrackThumbnail(track = track, isCurrent = isCurrent, size = 42.dp)
+        Spacer(Modifier.width(10.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = track.title.ifBlank { track.displayName },
@@ -460,22 +493,15 @@ private fun TrackListItemRow(
                 color = if (isCurrent) MaterialTheme.colorScheme.primary
                 else MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE)
             )
-            val subtitle = buildString {
-                if (track.artist.isNotBlank()) append(track.artist)
-                if (track.album.isNotBlank()) {
-                    if (isNotEmpty()) append(" · ")
-                    append(track.album)
-                }
-                if (isEmpty()) append(track.displayName)
-            }
+            Spacer(Modifier.height(2.dp))
             Text(
-                text = subtitle,
+                text = track.formatListSubtitle(),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE)
             )
         }
         Box {

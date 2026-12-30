@@ -239,4 +239,150 @@ class PlaylistRepository(context: Context) {
             true
         }
     }
+
+    private data class CachedTrackMeta(
+        val lastModified: Long,
+        val fileSize: Long,
+        val title: String,
+        val artist: String,
+        val album: String,
+        val durationMs: Long,
+        val codecName: String,
+        val sampleRate: Int,
+        val channels: Int,
+        val bitsPerSample: Int,
+        val bitRate: Long
+    )
+
+    fun enrichTracksFromCache(tracks: List<TrackItem>): List<TrackItem> {
+        if (tracks.isEmpty()) return tracks
+        val db = dbHelper.readableDatabase
+        val uniquePaths = tracks.map { it.filePath }.distinct()
+        val cacheMap = HashMap<String, CachedTrackMeta>(uniquePaths.size)
+
+        for (chunk in uniquePaths.chunked(200)) {
+            val placeholders = chunk.joinToString(",") { "?" }
+            db.rawQuery(
+                """
+                SELECT file_path, last_modified, file_size, title, artist, album,
+                       duration_ms, codec_name, sample_rate, channels, bits_per_sample, bit_rate
+                FROM track_metadata_cache
+                WHERE file_path IN ($placeholders)
+                """.trimIndent(),
+                chunk.toTypedArray()
+            ).use { c ->
+                while (c.moveToNext()) {
+                    cacheMap[c.getString(0)] = CachedTrackMeta(
+                        lastModified = c.getLong(1),
+                        fileSize = c.getLong(2),
+                        title = c.getString(3),
+                        artist = c.getString(4),
+                        album = c.getString(5),
+                        durationMs = c.getLong(6),
+                        codecName = c.getString(7),
+                        sampleRate = c.getInt(8),
+                        channels = c.getInt(9),
+                        bitsPerSample = c.getInt(10),
+                        bitRate = c.getLong(11)
+                    )
+                }
+            }
+        }
+
+        return tracks.map { track ->
+            val cached = cacheMap[track.filePath] ?: return@map track
+            val f = File(track.filePath)
+            val currentMod = runCatching { f.lastModified() }.getOrDefault(0L)
+            if (currentMod != 0L && cached.lastModified != currentMod) {
+                return@map track
+            }
+            if (track.isCueTrack) {
+                track.copy(
+                    codecName = cached.codecName.ifBlank { track.codecName },
+                    sampleRate = if (cached.sampleRate > 0) cached.sampleRate else track.sampleRate,
+                    channels = if (cached.channels > 0) cached.channels else track.channels,
+                    bitsPerSample = if (cached.bitsPerSample > 0) cached.bitsPerSample else track.bitsPerSample,
+                    bitRate = if (cached.bitRate > 0L) cached.bitRate else track.bitRate,
+                    fileSizeBytes = if (track.fileSizeBytes > 0L) track.fileSizeBytes else cached.fileSize,
+                    metadataLoaded = true
+                )
+            } else {
+                track.copy(
+                    title = cached.title.ifBlank { track.title },
+                    artist = cached.artist.ifBlank { track.artist },
+                    album = cached.album.ifBlank { track.album },
+                    durationMs = if (cached.durationMs > 0L) cached.durationMs else track.durationMs,
+                    codecName = cached.codecName.ifBlank { track.codecName },
+                    sampleRate = if (cached.sampleRate > 0) cached.sampleRate else track.sampleRate,
+                    channels = if (cached.channels > 0) cached.channels else track.channels,
+                    bitsPerSample = if (cached.bitsPerSample > 0) cached.bitsPerSample else track.bitsPerSample,
+                    bitRate = if (cached.bitRate > 0L) cached.bitRate else track.bitRate,
+                    fileSizeBytes = if (track.fileSizeBytes > 0L) track.fileSizeBytes else cached.fileSize,
+                    metadataLoaded = true
+                )
+            }
+        }
+    }
+
+    fun saveMetadataBatchToCache(tracks: List<TrackItem>) {
+        if (tracks.isEmpty()) return
+        val db = dbHelper.writableDatabase
+        db.beginTransaction()
+        try {
+            for (track in tracks) {
+                val f = File(track.filePath)
+                val lastMod = runCatching { f.lastModified() }.getOrDefault(0L)
+                val size = if (track.fileSizeBytes > 0L) track.fileSizeBytes else runCatching { f.length() }.getOrDefault(0L)
+                val cv = ContentValues().apply {
+                    put("file_path", track.filePath)
+                    put("last_modified", lastMod)
+                    put("file_size", size)
+                    put("title", if (track.isCueTrack) "" else track.title)
+                    put("artist", if (track.isCueTrack) "" else track.artist)
+                    put("album", if (track.isCueTrack) "" else track.album)
+                    put("duration_ms", if (track.isCueTrack) 0L else track.durationMs)
+                    put("codec_name", track.codecName)
+                    put("sample_rate", track.sampleRate)
+                    put("channels", track.channels)
+                    put("bits_per_sample", track.bitsPerSample)
+                    put("bit_rate", track.bitRate)
+                }
+                db.insertWithOnConflict(
+                    "track_metadata_cache",
+                    null,
+                    cv,
+                    android.database.sqlite.SQLiteDatabase.CONFLICT_REPLACE
+                )
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    fun updatePlaylistTrackMetadata(tracks: List<TrackItem>) {
+        val nonCue = tracks.filter { !it.isCueTrack && it.metadataLoaded }
+        if (nonCue.isEmpty()) return
+        val db = dbHelper.writableDatabase
+        db.beginTransaction()
+        try {
+            for (track in nonCue) {
+                val cv = ContentValues().apply {
+                    put("title", track.title)
+                    put("artist", track.artist)
+                    put("album", track.album)
+                    if (track.durationMs > 0L) put("duration_ms", track.durationMs)
+                }
+                db.update(
+                    "playlist_tracks",
+                    cv,
+                    "file_path = ? AND start_ms = 0 AND end_ms = -9223372036854775808",
+                    arrayOf(track.filePath)
+                )
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
 }

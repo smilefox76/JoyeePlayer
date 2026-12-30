@@ -60,6 +60,29 @@ class JoyeeDatabaseHelper(context: Context) :
             )
             """.trimIndent()
         )
+
+        createMetadataCacheTable(db)
+    }
+
+    private fun createMetadataCacheTable(db: SQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS track_metadata_cache (
+                file_path TEXT PRIMARY KEY,
+                last_modified INTEGER NOT NULL,
+                file_size INTEGER NOT NULL DEFAULT 0,
+                title TEXT NOT NULL DEFAULT '',
+                artist TEXT NOT NULL DEFAULT '',
+                album TEXT NOT NULL DEFAULT '',
+                duration_ms INTEGER NOT NULL DEFAULT 0,
+                codec_name TEXT NOT NULL DEFAULT '',
+                sample_rate INTEGER NOT NULL DEFAULT 0,
+                channels INTEGER NOT NULL DEFAULT 0,
+                bits_per_sample INTEGER NOT NULL DEFAULT 0,
+                bit_rate INTEGER NOT NULL DEFAULT 0
+            )
+            """.trimIndent()
+        )
     }
 
     override fun onConfigure(db: SQLiteDatabase) {
@@ -68,12 +91,14 @@ class JoyeeDatabaseHelper(context: Context) :
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        // Initial version 1
+        if (oldVersion < 2) {
+            createMetadataCacheTable(db)
+        }
     }
 
     companion object {
         private const val DB_NAME = "joyee_player.db"
-        private const val DB_VERSION = 1
+        private const val DB_VERSION = 2
         const val DEFAULT_QUEUE_PLAYLIST_ID = 0L
     }
 }

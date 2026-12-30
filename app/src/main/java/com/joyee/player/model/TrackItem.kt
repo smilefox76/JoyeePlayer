@@ -22,7 +22,9 @@ data class TrackItem(
     val sampleRate: Int = 0,
     val channels: Int = 0,
     val bitsPerSample: Int = 0,
-    val bitRate: Long = 0L
+    val bitRate: Long = 0L,
+    val fileSizeBytes: Long = 0L,
+    val metadataLoaded: Boolean = false
 ) {
     val file: File
         get() = File(filePath)
@@ -51,6 +53,58 @@ data class TrackItem(
         return parts.joinToString(" · ")
     }
 
+    fun formatTechnicalSpecs(): String {
+        val parts = mutableListOf<String>()
+        if (sampleRate > 0) {
+            val khz = if (sampleRate % 1000 == 0) {
+                "${sampleRate / 1000}kHz"
+            } else {
+                String.format(java.util.Locale.US, "%.1fkHz", sampleRate / 1000.0)
+            }
+            parts += if (bitsPerSample > 0) "$khz/${bitsPerSample}bit" else khz
+        }
+        if (bitRate > 0) parts += "${bitRate / 1000}kbps"
+        return parts.joinToString(" · ")
+    }
+
+    fun formatListSubtitle(): String {
+        val parts = mutableListOf<String>()
+        if (artist.isNotBlank()) parts += artist
+        if (album.isNotBlank()) parts += album
+        val specs = formatTechnicalSpecs()
+        if (specs.isNotBlank()) parts += specs
+        if (parts.isNotEmpty()) return parts.joinToString(" · ")
+        if (fileSizeBytes > 0L) return formatFileSize(fileSizeBytes)
+        return extensionUpper
+    }
+
+    fun applyStreamInfo(info: com.joyee.player.nativebridge.NativeStreamInfo): TrackItem {
+        val durMs = if (info.durationUs > 0L) info.durationUs / 1000L else durationMs
+        return if (isCueTrack) {
+            copy(
+                codecName = info.codecName.ifBlank { codecName },
+                sampleRate = if (info.sampleRate > 0) info.sampleRate else sampleRate,
+                channels = if (info.channels > 0) info.channels else channels,
+                bitsPerSample = if (info.bitsPerSample > 0) info.bitsPerSample else bitsPerSample,
+                bitRate = if (info.bitRate > 0L) info.bitRate else bitRate,
+                metadataLoaded = true
+            )
+        } else {
+            copy(
+                title = info.title.ifBlank { title },
+                artist = info.artist.ifBlank { artist },
+                album = info.album.ifBlank { album },
+                durationMs = durMs,
+                codecName = info.codecName.ifBlank { codecName },
+                sampleRate = if (info.sampleRate > 0) info.sampleRate else sampleRate,
+                channels = if (info.channels > 0) info.channels else channels,
+                bitsPerSample = if (info.bitsPerSample > 0) info.bitsPerSample else bitsPerSample,
+                bitRate = if (info.bitRate > 0L) info.bitRate else bitRate,
+                metadataLoaded = true
+            )
+        }
+    }
+
     companion object {
         fun fromFile(file: File): TrackItem {
             val path = file.absolutePath
@@ -59,8 +113,18 @@ data class TrackItem(
                 id = path,
                 filePath = path,
                 displayName = name,
-                title = name.substringBeforeLast('.')
+                title = name.substringBeforeLast('.'),
+                fileSizeBytes = runCatching { file.length() }.getOrDefault(0L)
             )
+        }
+
+        private fun formatFileSize(bytes: Long): String {
+            val mb = bytes / (1024.0 * 1024.0)
+            return if (mb >= 1.0) {
+                String.format(java.util.Locale.US, "%.1f MB", mb)
+            } else {
+                String.format(java.util.Locale.US, "%.0f KB", bytes / 1024.0)
+            }
         }
     }
 }

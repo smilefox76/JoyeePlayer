@@ -5,11 +5,18 @@ import android.graphics.BitmapFactory
 import android.os.Environment
 import android.util.LruCache
 import com.joyee.player.data.FolderSortOrder
+import com.joyee.player.data.PlaylistRepository
 import com.joyee.player.model.TrackItem
 import com.joyee.player.nativebridge.AudioDecoderBridge
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
 import java.io.File
+import java.util.Collections
+import java.util.concurrent.ConcurrentHashMap
 
 data class FolderBrowseResult(
     val currentDir: File,
@@ -32,6 +39,17 @@ object AudioFileScanner {
     )
 
     private val artworkCache = LruCache<String, Bitmap>(16)
+    private val thumbCache = LruCache<String, Bitmap>(96)
+    private val notifArtworkCache = LruCache<String, ByteArray>(8)
+    private val folderCoverCache = ConcurrentHashMap<String, String>()
+    private val noThumbPaths: MutableSet<String> =
+        Collections.newSetFromMap(ConcurrentHashMap<String, Boolean>())
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val thumbDispatcher = Dispatchers.IO.limitedParallelism(2)
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val probeDispatcher = Dispatchers.IO.limitedParallelism(2)
 
     fun defaultRootDir(): File {
         val ext = Environment.getExternalStorageDirectory()
@@ -107,6 +125,51 @@ object AudioFileScanner {
         results.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.displayName })
     }
 
+    fun getCachedThumbnail(track: TrackItem): Bitmap? {
+        thumbCache.get(track.filePath)?.let { return it }
+        val coverPath = folderCoverCache[track.parentPath]
+        if (!coverPath.isNullOrEmpty()) {
+            thumbCache.get("dir:$coverPath")?.let { return it }
+        }
+        return null
+    }
+
+    suspend fun loadThumbnail(track: TrackItem, targetPx: Int = 112): Bitmap? = withContext(thumbDispatcher) {
+        thumbCache.get(track.filePath)?.let { return@withContext it }
+        if (track.filePath in noThumbPaths) return@withContext null
+
+        // 1. Try embedded artwork via FFmpeg
+        val embedded = AudioDecoderBridge.extractArtwork(track.filePath)
+        if (embedded != null && embedded.isNotEmpty()) {
+            decodeScaledBitmap(embedded, maxDim = targetPx)?.let { bmp ->
+                thumbCache.put(track.filePath, bmp)
+                return@withContext bmp
+            }
+        }
+
+        // 2. Fallback to shared folder cover image (decoded once per album folder)
+        val coverPath = findFolderCoverPath(track.file.parentFile)
+        if (coverPath.isNotEmpty()) {
+            val dirKey = "dir:$coverPath"
+            thumbCache.get(dirKey)?.let { cached ->
+                thumbCache.put(track.filePath, cached)
+                return@withContext cached
+            }
+            val bytes = runCatching { File(coverPath).readBytes() }.getOrNull()
+            if (bytes != null && bytes.isNotEmpty()) {
+                decodeScaledBitmap(bytes, maxDim = targetPx)?.let { bmp ->
+                    thumbCache.put(dirKey, bmp)
+                    thumbCache.put(track.filePath, bmp)
+                    return@withContext bmp
+                }
+            }
+        }
+
+        if (noThumbPaths.size > 512) noThumbPaths.clear()
+        noThumbPaths.add(track.filePath)
+        null
+    }
+
     suspend fun loadArtwork(track: TrackItem): Bitmap? = withContext(Dispatchers.IO) {
         artworkCache.get(track.filePath)?.let { return@withContext it }
 
@@ -120,13 +183,9 @@ object AudioFileScanner {
         }
 
         // 2. Fallback to folder cover image
-        val parent = track.file.parentFile ?: return@withContext null
-        val files = parent.listFiles() ?: return@withContext null
-        val cover = files.firstOrNull { f ->
-            f.isFile && f.name.lowercase() in coverFileNames
-        }
-        if (cover != null) {
-            val bytes = runCatching { cover.readBytes() }.getOrNull()
+        val coverPath = findFolderCoverPath(track.file.parentFile)
+        if (coverPath.isNotEmpty()) {
+            val bytes = runCatching { File(coverPath).readBytes() }.getOrNull()
             if (bytes != null && bytes.isNotEmpty()) {
                 decodeScaledBitmap(bytes)?.let { bmp ->
                     artworkCache.put(track.filePath, bmp)
@@ -135,6 +194,93 @@ object AudioFileScanner {
             }
         }
         null
+    }
+
+    suspend fun loadNotificationArtworkBytes(track: TrackItem, maxDim: Int = 512): ByteArray? =
+        withContext(Dispatchers.IO) {
+            notifArtworkCache.get(track.filePath)?.let { return@withContext it }
+            val bmp = loadArtwork(track) ?: return@withContext null
+            val scaled = if (bmp.width > maxDim || bmp.height > maxDim) {
+                val ratio = minOf(maxDim.toFloat() / bmp.width, maxDim.toFloat() / bmp.height)
+                Bitmap.createScaledBitmap(
+                    bmp,
+                    (bmp.width * ratio).toInt().coerceAtLeast(1),
+                    (bmp.height * ratio).toInt().coerceAtLeast(1),
+                    true
+                )
+            } else {
+                bmp
+            }
+            val baos = ByteArrayOutputStream()
+            scaled.compress(Bitmap.CompressFormat.JPEG, 85, baos)
+            if (scaled !== bmp) scaled.recycle()
+            val bytes = baos.toByteArray()
+            if (bytes.isNotEmpty()) {
+                notifArtworkCache.put(track.filePath, bytes)
+                bytes
+            } else {
+                null
+            }
+        }
+
+    suspend fun probeTracksInBatches(
+        tracks: List<TrackItem>,
+        repository: PlaylistRepository,
+        batchSize: Int = 6,
+        updatePlaylists: Boolean = false,
+        onBatchUpdated: (Map<String, TrackItem>) -> Unit
+    ) = withContext(probeDispatcher) {
+        val pendingByPath = linkedMapOf<String, TrackItem>()
+        for (t in tracks) {
+            if (!t.metadataLoaded && t.filePath !in pendingByPath) {
+                pendingByPath[t.filePath] = t
+            }
+        }
+        if (pendingByPath.isEmpty()) return@withContext
+
+        val batchList = mutableListOf<TrackItem>()
+        val batchMap = linkedMapOf<String, TrackItem>()
+
+        for ((path, sampleTrack) in pendingByPath) {
+            if (!currentCoroutineContext().isActive) break
+            val info = AudioDecoderBridge.probeStreamInfo(path)
+            val enriched = if (info != null) {
+                sampleTrack.applyStreamInfo(info)
+            } else {
+                sampleTrack.copy(metadataLoaded = true)
+            }
+            batchList += enriched
+            batchMap[path] = enriched
+
+            if (batchList.size >= batchSize) {
+                repository.saveMetadataBatchToCache(batchList)
+                if (updatePlaylists) repository.updatePlaylistTrackMetadata(batchList)
+                val snapshot = HashMap(batchMap)
+                withContext(Dispatchers.Main) { onBatchUpdated(snapshot) }
+                batchList.clear()
+                batchMap.clear()
+            }
+        }
+
+        if (batchList.isNotEmpty() && currentCoroutineContext().isActive) {
+            repository.saveMetadataBatchToCache(batchList)
+            if (updatePlaylists) repository.updatePlaylistTrackMetadata(batchList)
+            val snapshot = HashMap(batchMap)
+            withContext(Dispatchers.Main) { onBatchUpdated(snapshot) }
+        }
+    }
+
+    private fun findFolderCoverPath(parent: File?): String {
+        if (parent == null) return ""
+        val key = parent.absolutePath
+        folderCoverCache[key]?.let { return it }
+        val files = parent.listFiles() ?: return ""
+        val cover = files.firstOrNull { f ->
+            f.isFile && f.name.lowercase() in coverFileNames
+        }
+        val resolved = cover?.absolutePath ?: ""
+        folderCoverCache[key] = resolved
+        return resolved
     }
 
     private fun decodeScaledBitmap(bytes: ByteArray, maxDim: Int = 800): Bitmap? {

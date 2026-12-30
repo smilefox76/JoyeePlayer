@@ -3,6 +3,7 @@ package com.joyee.player.ui
 import android.graphics.Bitmap
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -156,19 +157,38 @@ fun JoyeePlayerApp(
     var showSleepTimerDialog by remember { mutableStateOf(false) }
     var activeCueFile by remember { mutableStateOf<File?>(null) }
     var propertyTrack by remember { mutableStateOf<TrackItem?>(null) }
+    var dirProbeJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
 
     fun reloadDirectory(target: File, order: FolderSortOrder = sortOrder) {
         currentDir = target
         preferences.lastDirPath = target.absolutePath
-        scope.launch {
-            browseResult = AudioFileScanner.listDirectory(target, order)
+        dirProbeJob?.cancel()
+        dirProbeJob = scope.launch {
+            val raw = AudioFileScanner.listDirectory(target, order)
+            val enrichedFromCache = withContext(Dispatchers.IO) {
+                repository.enrichTracksFromCache(raw.audioTracks)
+            }
+            browseResult = raw.copy(audioTracks = enrichedFromCache)
             isCurrentDirFavorite = withContext(Dispatchers.IO) {
                 repository.isFavoriteFolder(target.absolutePath)
             }
             DebugLogger.d(
                 "Scanner",
-                "Dir '${target.name}' (${order.name}): ${browseResult.directories.size} dirs, ${browseResult.audioTracks.size} tracks"
+                "Dir '${target.name}' (${order.name}): ${raw.directories.size} dirs, ${enrichedFromCache.size} tracks"
             )
+            AudioFileScanner.probeTracksInBatches(
+                tracks = enrichedFromCache,
+                repository = repository,
+                batchSize = 6
+            ) { updatedMap ->
+                if (currentDir.absolutePath == target.absolutePath) {
+                    browseResult = browseResult.copy(
+                        audioTracks = browseResult.audioTracks.map { item ->
+                            updatedMap[item.filePath] ?: item
+                        }
+                    )
+                }
+            }
         }
     }
 
@@ -616,15 +636,10 @@ private fun FolderBrowserTab(
                                 else MaterialTheme.colorScheme.surface
                             )
                             .clickable { onPlayTrack(browseResult.audioTracks, index) }
-                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                            .padding(horizontal = 16.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.AudioFile,
-                            contentDescription = null,
-                            tint = if (isCurrent) MaterialTheme.colorScheme.primary
-                            else MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                        TrackThumbnail(track = track, isCurrent = isCurrent)
                         Spacer(Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
@@ -634,12 +649,15 @@ private fun FolderBrowserTab(
                                 color = if (isCurrent) MaterialTheme.colorScheme.primary
                                 else MaterialTheme.colorScheme.onSurface,
                                 maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE)
                             )
+                            Spacer(Modifier.height(2.dp))
                             Text(
-                                text = track.extensionUpper,
+                                text = track.formatListSubtitle(),
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE)
                             )
                         }
                     }

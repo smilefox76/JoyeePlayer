@@ -7,6 +7,7 @@ import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
@@ -24,6 +25,13 @@ import com.joyee.player.MainActivity
 import com.joyee.player.debug.DebugLogger
 import com.joyee.player.effects.AudioEffectController
 import com.joyee.player.effects.NoOpAudioEffectController
+import com.joyee.player.storage.AudioFileScanner
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 
 @OptIn(UnstableApi::class)
 class JoyeePlaybackService : MediaSessionService() {
@@ -31,6 +39,9 @@ class JoyeePlaybackService : MediaSessionService() {
     private var player: ExoPlayer? = null
     private var mediaSession: MediaSession? = null
     private val audioEffectController: AudioEffectController = NoOpAudioEffectController()
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var artworkJob: Job? = null
+    private var lastArtworkAttemptKey: String? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -86,6 +97,12 @@ class JoyeePlaybackService : MediaSessionService() {
                         currentIndex = exoPlayer.currentMediaItemIndex
                     )
                 }
+                if (playbackState == Player.STATE_READY) {
+                    val item = exoPlayer.currentMediaItem
+                    if (item != null && item.mediaMetadata.artworkData == null) {
+                        scheduleArtworkUpdate(exoPlayer, item, exoPlayer.currentMediaItemIndex)
+                    }
+                }
             }
 
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
@@ -100,6 +117,9 @@ class JoyeePlaybackService : MediaSessionService() {
                         activeCodecSummary = track?.formatSpecSummary().orEmpty(),
                         lastError = null
                     )
+                }
+                if (mediaItem != null && mediaItem.mediaMetadata.artworkData == null) {
+                    scheduleArtworkUpdate(exoPlayer, mediaItem, idx)
                 }
             }
 
@@ -159,6 +179,34 @@ class JoyeePlaybackService : MediaSessionService() {
             .build()
     }
 
+    private fun scheduleArtworkUpdate(exoPlayer: ExoPlayer, mediaItem: MediaItem, index: Int) {
+        val attemptKey = "${index}_${mediaItem.mediaId}"
+        if (attemptKey == lastArtworkAttemptKey) return
+        val track = PlaybackStateHolder.state.value.queue.getOrNull(index) ?: return
+        lastArtworkAttemptKey = attemptKey
+        artworkJob?.cancel()
+        artworkJob = serviceScope.launch {
+            val bytes = AudioFileScanner.loadNotificationArtworkBytes(track) ?: return@launch
+            if (exoPlayer.currentMediaItemIndex != index) return@launch
+            val current = exoPlayer.currentMediaItem ?: return@launch
+            if (current.mediaId != mediaItem.mediaId) return@launch
+            if (current.mediaMetadata.artworkData != null) return@launch
+
+            val latestTrack = PlaybackStateHolder.state.value.queue.getOrNull(index) ?: track
+            val updatedMeta = current.mediaMetadata.buildUpon()
+                .setTitle(latestTrack.title.ifBlank { latestTrack.displayName })
+                .setArtist(latestTrack.artist.ifBlank { null })
+                .setAlbumTitle(latestTrack.album.ifBlank { null })
+                .setArtworkData(bytes, MediaMetadata.PICTURE_TYPE_FRONT_COVER)
+                .build()
+            val updatedItem = current.buildUpon()
+                .setMediaMetadata(updatedMeta)
+                .build()
+            exoPlayer.replaceMediaItem(index, updatedItem)
+            DebugLogger.d("Service", "Updated notification artwork (${bytes.size / 1024}KB) for #${index}")
+        }
+    }
+
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? {
         return mediaSession
     }
@@ -172,6 +220,8 @@ class JoyeePlaybackService : MediaSessionService() {
 
     override fun onDestroy() {
         DebugLogger.i("Service", "JoyeePlaybackService onDestroy")
+        artworkJob?.cancel()
+        serviceScope.cancel()
         SleepTimerManager.detachService()
         audioEffectController.release()
         mediaSession?.run {
