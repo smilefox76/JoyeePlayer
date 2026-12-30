@@ -360,14 +360,14 @@ fun PlaylistTab(
                                         text = track.title.ifBlank { track.displayName },
                                         style = MaterialTheme.typography.bodyMedium,
                                         maxLines = 1,
-                                        modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE)
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
-                                        text = track.formatListSubtitle(),
+                                        text = track.formatCompactSubtitle(),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 1,
-                                        modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE)
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
                             }
@@ -493,15 +493,17 @@ private fun TrackListItemRow(
                 color = if (isCurrent) MaterialTheme.colorScheme.primary
                 else MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
-                modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE)
+                overflow = TextOverflow.Ellipsis,
+                modifier = if (isCurrent) Modifier.basicMarquee(iterations = Int.MAX_VALUE) else Modifier
             )
             Spacer(Modifier.height(2.dp))
             Text(
-                text = track.formatListSubtitle(),
+                text = if (isCurrent) track.formatListSubtitle() else track.formatCompactSubtitle(),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
-                modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE)
+                overflow = TextOverflow.Ellipsis,
+                modifier = if (isCurrent) Modifier.basicMarquee(iterations = Int.MAX_VALUE) else Modifier
             )
         }
         Box {

@@ -67,6 +67,15 @@ data class TrackItem(
         return parts.joinToString(" · ")
     }
 
+    fun formatCompactSubtitle(): String {
+        val parts = mutableListOf<String>()
+        if (artist.isNotBlank()) parts += artist
+        if (album.isNotBlank()) parts += album
+        if (parts.isNotEmpty()) return parts.joinToString(" · ")
+        if (fileSizeBytes > 0L) return formatFileSize(fileSizeBytes)
+        return extensionUpper
+    }
+
     fun formatListSubtitle(): String {
         val parts = mutableListOf<String>()
         if (artist.isNotBlank()) parts += artist
