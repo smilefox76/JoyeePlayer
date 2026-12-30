@@ -108,10 +108,12 @@ fun PlaylistTab(
 
     LaunchedEffect(Unit) { refreshPlaylists() }
     LaunchedEffect(selectedPlaylistId) {
-        if (selectedPlaylistId != JoyeeDatabaseHelper.DEFAULT_QUEUE_PLAYLIST_ID) {
+        val targetPlaylistId = selectedPlaylistId
+        if (targetPlaylistId != JoyeeDatabaseHelper.DEFAULT_QUEUE_PLAYLIST_ID) {
             val loaded = withContext(Dispatchers.IO) {
-                repository.enrichTracksFromCache(repository.getTracks(selectedPlaylistId))
+                repository.enrichTracksFromCache(repository.getTracks(targetPlaylistId))
             }
+            if (selectedPlaylistId != targetPlaylistId) return@LaunchedEffect
             customTracks = loaded
             AudioFileScanner.probeTracksInBatches(
                 tracks = loaded,
@@ -119,6 +121,7 @@ fun PlaylistTab(
                 batchSize = 8,
                 updatePlaylists = true
             ) { updatedMap ->
+                if (selectedPlaylistId != targetPlaylistId) return@probeTracksInBatches
                 customTracks = customTracks.map { item ->
                     val src = updatedMap[item.filePath] ?: return@map item
                     if (item.isCueTrack) {

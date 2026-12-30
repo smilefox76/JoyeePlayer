@@ -41,7 +41,7 @@ class JoyeePlaybackService : MediaSessionService() {
     private val audioEffectController: AudioEffectController = NoOpAudioEffectController()
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var artworkJob: Job? = null
-    private var lastArtworkAttemptKey: String? = null
+    private var lastArtworkAttemptId: Int = 0
 
     override fun onCreate() {
         super.onCreate()
@@ -180,19 +180,24 @@ class JoyeePlaybackService : MediaSessionService() {
     }
 
     private fun scheduleArtworkUpdate(exoPlayer: ExoPlayer, mediaItem: MediaItem, index: Int) {
-        val attemptKey = "${index}_${mediaItem.mediaId}"
-        if (attemptKey == lastArtworkAttemptKey) return
-        val track = PlaybackStateHolder.state.value.queue.getOrNull(index) ?: return
-        lastArtworkAttemptKey = attemptKey
+        val attemptId = System.identityHashCode(mediaItem)
+        if (attemptId == lastArtworkAttemptId) return
+        val track = PlaybackStateHolder.state.value.queue.getOrNull(index)
+            ?.takeIf { it.id == mediaItem.mediaId }
+            ?: PlaybackStateHolder.state.value.queue.firstOrNull { it.id == mediaItem.mediaId }
+            ?: return
+        lastArtworkAttemptId = attemptId
         artworkJob?.cancel()
         artworkJob = serviceScope.launch {
             val bytes = AudioFileScanner.loadNotificationArtworkBytes(track) ?: return@launch
+            if (index !in 0 until exoPlayer.mediaItemCount) return@launch
             if (exoPlayer.currentMediaItemIndex != index) return@launch
             val current = exoPlayer.currentMediaItem ?: return@launch
             if (current.mediaId != mediaItem.mediaId) return@launch
             if (current.mediaMetadata.artworkData != null) return@launch
 
-            val latestTrack = PlaybackStateHolder.state.value.queue.getOrNull(index) ?: track
+            val latestTrack = PlaybackStateHolder.state.value.queue.getOrNull(index)
+                ?.takeIf { it.id == mediaItem.mediaId } ?: track
             val updatedMeta = current.mediaMetadata.buildUpon()
                 .setTitle(latestTrack.title.ifBlank { latestTrack.displayName })
                 .setArtist(latestTrack.artist.ifBlank { null })

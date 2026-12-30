@@ -40,6 +40,26 @@ std::string getDictValue(AVDictionary* dict, const char* key) {
     return (entry && entry->value) ? std::string(entry->value) : "";
 }
 
+// Safely create a Java String from arbitrary UTF-8 / non-UTF-8 tag bytes without
+// risking ART NewStringUTF JNI aborts on 4-byte emoji or legacy GBK tag bytes.
+jstring bytesToJavaString(JNIEnv* env, const std::string& s) {
+    if (s.empty()) return env->NewStringUTF("");
+    jbyteArray bytes = env->NewByteArray(static_cast<jsize>(s.size()));
+    if (!bytes) return env->NewStringUTF("");
+    env->SetByteArrayRegion(
+        bytes,
+        0,
+        static_cast<jsize>(s.size()),
+        reinterpret_cast<const jbyte*>(s.data())
+    );
+    jclass strClass = env->FindClass("java/lang/String");
+    jmethodID ctor = env->GetMethodID(strClass, "<init>", "([B)V");
+    jstring result = static_cast<jstring>(env->NewObject(strClass, ctor, bytes));
+    env->DeleteLocalRef(bytes);
+    env->DeleteLocalRef(strClass);
+    return result ? result : env->NewStringUTF("");
+}
+
 struct CodecCheck {
     const char* label;
     enum AVCodecID id;
@@ -383,10 +403,10 @@ Java_com_joyee_player_nativebridge_AudioDecoderBridge_nativeGetMetadata(
     jobjectArray arr = env->NewObjectArray(4, strClass, env->NewStringUTF(""));
     if (!session || !arr) return arr;
 
-    env->SetObjectArrayElement(arr, 0, env->NewStringUTF(session->codec_name.c_str()));
-    env->SetObjectArrayElement(arr, 1, env->NewStringUTF(session->title.c_str()));
-    env->SetObjectArrayElement(arr, 2, env->NewStringUTF(session->artist.c_str()));
-    env->SetObjectArrayElement(arr, 3, env->NewStringUTF(session->album.c_str()));
+    env->SetObjectArrayElement(arr, 0, bytesToJavaString(env, session->codec_name));
+    env->SetObjectArrayElement(arr, 1, bytesToJavaString(env, session->title));
+    env->SetObjectArrayElement(arr, 2, bytesToJavaString(env, session->artist));
+    env->SetObjectArrayElement(arr, 3, bytesToJavaString(env, session->album));
     return arr;
 }
 
