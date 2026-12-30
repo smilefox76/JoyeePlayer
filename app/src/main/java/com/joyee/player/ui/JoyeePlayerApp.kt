@@ -86,6 +86,7 @@ import androidx.compose.ui.unit.sp
 import com.joyee.player.BuildConfig
 import com.joyee.player.data.FavoriteFolder
 import com.joyee.player.data.PlaylistRepository
+import com.joyee.player.data.PreferencesStore
 import com.joyee.player.debug.DebugLogger
 import com.joyee.player.model.TrackItem
 import com.joyee.player.player.PlayMode
@@ -107,14 +108,22 @@ fun JoyeePlayerApp(
     onRequestStoragePermission: () -> Unit,
     controllerManager: PlayerControllerManager,
     repository: PlaylistRepository,
+    preferences: PreferencesStore,
     onExitApp: () -> Unit
 ) {
     val playbackState by PlaybackStateHolder.state.collectAsState()
-    val debugLogs by DebugLogger.logs.collectAsState()
     val scope = rememberCoroutineScope()
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { 3 })
 
-    var currentDir by remember { mutableStateOf(AudioFileScanner.defaultRootDir()) }
+    var currentDir by remember {
+        val saved = preferences.lastDirPath?.let { File(it) }
+        val initial = if (saved != null && saved.exists() && saved.isDirectory && saved.canRead()) {
+            saved
+        } else {
+            AudioFileScanner.defaultRootDir()
+        }
+        mutableStateOf(initial)
+    }
     var browseResult by remember {
         mutableStateOf(FolderBrowseResult(currentDir, emptyList(), emptyList()))
     }
@@ -127,6 +136,7 @@ fun JoyeePlayerApp(
 
     fun reloadDirectory(target: File) {
         currentDir = target
+        preferences.lastDirPath = target.absolutePath
         scope.launch {
             browseResult = AudioFileScanner.listDirectory(target)
             isCurrentDirFavorite = withContext(Dispatchers.IO) {
@@ -235,13 +245,18 @@ fun JoyeePlayerApp(
         bottomBar = {
             PersistentPlayerBottomBar(
                 state = playbackState,
-                latestDebugLine = if (BuildConfig.DEBUG) debugLogs.lastOrNull()?.formatLine() else null,
                 onOpenDebug = { showDebugDialog = true },
                 onSeekTo = { controllerManager.seekTo(it) },
                 onSeekBy = { controllerManager.seekBy(it) },
                 onCyclePlayMode = { controllerManager.cyclePlayMode() },
                 onPrevious = { controllerManager.previous() },
-                onTogglePlayPause = { controllerManager.togglePlayPause() },
+                onTogglePlayPause = {
+                    if (!controllerManager.togglePlayPause()) {
+                        if (browseResult.audioTracks.isNotEmpty()) {
+                            controllerManager.playTracks(browseResult.audioTracks, 0)
+                        }
+                    }
+                },
                 onNext = { controllerManager.next() },
                 onOpenFavorites = {
                     reloadFavorites()
@@ -400,6 +415,16 @@ private fun FolderBrowserTab(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.weight(1f)
             )
+            IconButton(
+                onClick = {
+                    if (browseResult.audioTracks.isNotEmpty()) {
+                        onPlayTrack(browseResult.audioTracks, 0)
+                    }
+                },
+                enabled = browseResult.audioTracks.isNotEmpty()
+            ) {
+                Icon(Icons.Default.PlayArrow, contentDescription = "播放当前目录全部歌曲")
+            }
             IconButton(onClick = onToggleFavorite) {
                 Icon(
                     imageVector = if (isFavorite) Icons.Default.Star else Icons.Default.StarBorder,
@@ -483,7 +508,7 @@ private fun FolderBrowserTab(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = track.file.extension.uppercase(Locale.US),
+                                text = track.extensionUpper,
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -683,7 +708,6 @@ private fun NowPlayingTab(state: PlaybackUiState) {
 @Composable
 private fun PersistentPlayerBottomBar(
     state: PlaybackUiState,
-    latestDebugLine: String?,
     onOpenDebug: () -> Unit,
     onSeekTo: (Long) -> Unit,
     onSeekBy: (Long) -> Unit,
@@ -693,11 +717,15 @@ private fun PersistentPlayerBottomBar(
     onNext: () -> Unit,
     onOpenFavorites: () -> Unit
 ) {
+    val positionMs by PlaybackStateHolder.positionMs.collectAsState()
+    val debugLogs by DebugLogger.logs.collectAsState()
+    val latestDebugLine = if (BuildConfig.DEBUG) debugLogs.lastOrNull()?.formatLine() else null
+
     var dragging by remember { mutableStateOf(false) }
     var dragPosMs by remember { mutableFloatStateOf(0f) }
 
     val durationMs = state.durationMs.coerceAtLeast(0L)
-    val displayPosMs = if (dragging) dragPosMs.toLong() else state.positionMs
+    val displayPosMs = if (dragging) dragPosMs.toLong() else positionMs
 
     Surface(tonalElevation = 4.dp, shadowElevation = 6.dp) {
         Column(

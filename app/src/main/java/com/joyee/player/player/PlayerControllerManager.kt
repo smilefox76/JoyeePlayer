@@ -4,6 +4,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.net.Uri
 import android.os.Bundle
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
@@ -13,6 +14,7 @@ import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
 import com.joyee.player.data.JoyeeDatabaseHelper
 import com.joyee.player.data.PlaylistRepository
+import com.joyee.player.data.PreferencesStore
 import com.joyee.player.debug.DebugLogger
 import com.joyee.player.model.TrackItem
 import kotlinx.coroutines.CoroutineScope
@@ -24,11 +26,13 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.guava.await
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 
 class PlayerControllerManager(
     context: Context,
-    private val repository: PlaylistRepository
+    private val repository: PlaylistRepository,
+    private val preferences: PreferencesStore
 ) {
     private val appContext = context.applicationContext
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -47,13 +51,52 @@ class PlayerControllerManager(
                 .onSuccess { mc ->
                     controller = mc
                     DebugLogger.i("Controller", "Connected to JoyeePlaybackService")
-                    syncModeFromController(mc)
+                    if (mc.mediaItemCount == 0) {
+                        restoreLastSession(mc)
+                    } else {
+                        syncModeFromController(mc)
+                    }
                     startProgressPolling()
                 }
                 .onFailure { err ->
                     DebugLogger.e("Controller", "Failed to connect MediaController", err)
                 }
         }
+    }
+
+    private suspend fun restoreLastSession(mc: MediaController) {
+        val savedMode = preferences.playMode
+        applyPlayMode(mc, savedMode)
+        PlaybackStateHolder.update { it.copy(playMode = savedMode) }
+
+        val savedTracks = withContext(Dispatchers.IO) {
+            runCatching { repository.getTracks(JoyeeDatabaseHelper.DEFAULT_QUEUE_PLAYLIST_ID) }
+                .getOrDefault(emptyList())
+                .filter { File(it.filePath).exists() }
+        }
+        if (savedTracks.isEmpty()) return
+
+        val safeIndex = preferences.lastTrackIndex.coerceIn(0, savedTracks.lastIndex)
+        val resumePosMs = preferences.lastPositionMs.coerceAtLeast(0L)
+        val mediaItems = savedTracks.map { buildMediaItem(it) }
+
+        PlaybackStateHolder.update {
+            it.copy(
+                queue = savedTracks,
+                currentIndex = safeIndex,
+                durationMs = savedTracks[safeIndex].durationMs,
+                activeCodecSummary = savedTracks[safeIndex].formatSpecSummary(),
+                lastError = null
+            )
+        }
+        PlaybackStateHolder.updatePosition(resumePosMs)
+
+        mc.setMediaItems(mediaItems, safeIndex, resumePosMs)
+        mc.prepare()
+        DebugLogger.i(
+            "Controller",
+            "Restored ${savedTracks.size} tracks, index #$safeIndex @ ${resumePosMs}ms"
+        )
     }
 
     fun playTracks(tracks: List<TrackItem>, startIndex: Int) {
@@ -65,43 +108,50 @@ class PlayerControllerManager(
         if (tracks.isEmpty()) return
 
         val safeIndex = startIndex.coerceIn(0, tracks.lastIndex)
-        val mediaItems = tracks.map { track ->
-            val metadata = MediaMetadata.Builder()
-                .setTitle(track.title)
-                .setArtist(track.artist.ifBlank { null })
-                .setAlbumTitle(track.album.ifBlank { null })
-                .build()
-            MediaItem.Builder()
-                .setMediaId(track.id)
-                .setUri(Uri.fromFile(File(track.filePath)))
-                .setMediaMetadata(metadata)
-                .build()
-        }
+        val mediaItems = tracks.map { buildMediaItem(it) }
 
         PlaybackStateHolder.update {
             it.copy(
                 queue = tracks,
                 currentIndex = safeIndex,
-                positionMs = 0L,
-                durationMs = 0L,
+                durationMs = tracks[safeIndex].durationMs,
                 activeCodecSummary = tracks[safeIndex].formatSpecSummary(),
                 lastError = null
             )
         }
+        PlaybackStateHolder.updatePosition(0L)
 
         mc.setMediaItems(mediaItems, safeIndex, 0L)
         mc.prepare()
         mc.play()
+        preferences.savePlaybackResume(safeIndex, 0L)
 
         DebugLogger.i("Controller", "Queued ${tracks.size} tracks, starting #$safeIndex '${tracks[safeIndex].displayName}'")
 
-        scope.launch(Dispatchers.IO) {
-            runCatching {
-                repository.replaceTracks(JoyeeDatabaseHelper.DEFAULT_QUEUE_PLAYLIST_ID, tracks)
-            }.onFailure { err ->
-                DebugLogger.w("DB", "Failed to persist default queue: ${err.message}")
-            }
+        persistDefaultQueue(tracks)
+    }
+
+    fun appendToQueue(tracks: List<TrackItem>, deduplicate: Boolean = true) {
+        val mc = controller ?: return
+        if (tracks.isEmpty()) return
+        val existing = PlaybackStateHolder.state.value.queue
+        val existingIds = if (deduplicate) existing.mapTo(HashSet()) { it.id } else emptySet()
+        val toAdd = if (deduplicate) tracks.filter { it.id !in existingIds } else tracks
+        if (toAdd.isEmpty()) return
+
+        val updated = existing + toAdd
+        toAdd.forEach { mc.addMediaItem(buildMediaItem(it)) }
+        if (existing.isEmpty()) {
+            mc.prepare()
         }
+        PlaybackStateHolder.update { st ->
+            st.copy(
+                queue = updated,
+                currentIndex = if (st.currentIndex < 0) 0 else st.currentIndex
+            )
+        }
+        persistDefaultQueue(updated)
+        DebugLogger.i("Controller", "Appended ${toAdd.size} tracks to queue")
     }
 
     fun jumpToQueueIndex(index: Int) {
@@ -123,18 +173,44 @@ class PlayerControllerManager(
             }
             st.copy(
                 queue = mutable,
-                currentIndex = mc.currentMediaItemIndex
+                currentIndex = if (mutable.isEmpty()) -1 else mc.currentMediaItemIndex
             )
         }
-        val updated = PlaybackStateHolder.state.value.queue
-        scope.launch(Dispatchers.IO) {
-            runCatching { repository.replaceTracks(JoyeeDatabaseHelper.DEFAULT_QUEUE_PLAYLIST_ID, updated) }
-        }
+        persistDefaultQueue(PlaybackStateHolder.state.value.queue)
     }
 
-    fun togglePlayPause() {
+    fun moveQueueItem(fromIndex: Int, toIndex: Int) {
         val mc = controller ?: return
-        if (mc.isPlaying) mc.pause() else mc.play()
+        val currentQueue = PlaybackStateHolder.state.value.queue
+        if (fromIndex !in currentQueue.indices || toIndex !in currentQueue.indices || fromIndex == toIndex) return
+        mc.moveMediaItem(fromIndex, toIndex)
+        val mutable = currentQueue.toMutableList()
+        val moved = mutable.removeAt(fromIndex)
+        mutable.add(toIndex, moved)
+        PlaybackStateHolder.update { st ->
+            st.copy(queue = mutable, currentIndex = mc.currentMediaItemIndex)
+        }
+        persistDefaultQueue(mutable)
+    }
+
+    fun togglePlayPause(): Boolean {
+        val mc = controller ?: return false
+        if (mc.mediaItemCount == 0) return false
+        if (mc.isPlaying) {
+            mc.pause()
+            preferences.savePlaybackResume(mc.currentMediaItemIndex, mc.currentPosition)
+        } else {
+            mc.play()
+        }
+        return true
+    }
+
+    fun pause() {
+        val mc = controller ?: return
+        if (mc.isPlaying) {
+            mc.pause()
+            preferences.savePlaybackResume(mc.currentMediaItemIndex, mc.currentPosition)
+        }
     }
 
     fun previous() {
@@ -150,7 +226,8 @@ class PlayerControllerManager(
         val dur = mc.duration.coerceAtLeast(0L)
         val clamped = if (dur > 0) positionMs.coerceIn(0L, dur) else positionMs.coerceAtLeast(0L)
         mc.seekTo(clamped)
-        PlaybackStateHolder.update { it.copy(positionMs = clamped) }
+        PlaybackStateHolder.updatePosition(clamped)
+        preferences.savePlaybackResume(mc.currentMediaItemIndex, clamped)
     }
 
     fun seekBy(deltaMs: Long) {
@@ -162,21 +239,61 @@ class PlayerControllerManager(
         val mc = controller ?: return
         val nextMode = PlaybackStateHolder.state.value.playMode.next()
         applyPlayMode(mc, nextMode)
+        preferences.playMode = nextMode
         PlaybackStateHolder.update { it.copy(playMode = nextMode) }
         DebugLogger.i("Controller", "PlayMode -> ${nextMode.label}")
     }
 
     fun exitPlayback() {
         val mc = controller ?: return
+        if (mc.mediaItemCount > 0) {
+            preferences.savePlaybackResume(mc.currentMediaItemIndex, mc.currentPosition)
+        }
         mc.sendCustomCommand(SessionCommand(JoyeePlaybackService.ACTION_EXIT, Bundle.EMPTY), Bundle.EMPTY)
     }
 
     fun release() {
+        controller?.let { mc ->
+            if (mc.mediaItemCount > 0) {
+                preferences.savePlaybackResume(mc.currentMediaItemIndex, mc.currentPosition)
+            }
+        }
         progressJob?.cancel()
         controllerFuture?.let { MediaController.releaseFuture(it) }
         controllerFuture = null
         controller = null
         scope.cancel()
+    }
+
+    private fun buildMediaItem(track: TrackItem): MediaItem {
+        val metadata = MediaMetadata.Builder()
+            .setTitle(track.title.ifBlank { track.displayName })
+            .setArtist(track.artist.ifBlank { null })
+            .setAlbumTitle(track.album.ifBlank { null })
+            .build()
+        val builder = MediaItem.Builder()
+            .setMediaId(track.id)
+            .setUri(Uri.fromFile(File(track.filePath)))
+            .setMediaMetadata(metadata)
+        if (track.isCueTrack) {
+            val clipBuilder = MediaItem.ClippingConfiguration.Builder()
+                .setStartPositionMs(track.startMs.coerceAtLeast(0L))
+            if (track.endMs != C.TIME_END_OF_SOURCE && track.endMs > track.startMs) {
+                clipBuilder.setEndPositionMs(track.endMs)
+            }
+            builder.setClippingConfiguration(clipBuilder.build())
+        }
+        return builder.build()
+    }
+
+    private fun persistDefaultQueue(tracks: List<TrackItem>) {
+        scope.launch(Dispatchers.IO) {
+            runCatching {
+                repository.replaceTracks(JoyeeDatabaseHelper.DEFAULT_QUEUE_PLAYLIST_ID, tracks)
+            }.onFailure { err ->
+                DebugLogger.w("DB", "Failed to persist default queue: ${err.message}")
+            }
+        }
     }
 
     private fun applyPlayMode(mc: MediaController, mode: PlayMode) {
@@ -211,26 +328,29 @@ class PlayerControllerManager(
             it.copy(
                 playMode = mode,
                 isPlaying = mc.isPlaying,
-                positionMs = mc.currentPosition.coerceAtLeast(0L),
-                durationMs = mc.duration.coerceAtLeast(0L)
+                durationMs = mc.duration.coerceAtLeast(0L),
+                currentIndex = mc.currentMediaItemIndex
             )
         }
+        PlaybackStateHolder.updatePosition(mc.currentPosition)
     }
 
     private fun startProgressPolling() {
         progressJob?.cancel()
         progressJob = scope.launch {
+            var tick = 0
             while (isActive) {
                 val mc = controller
                 if (mc != null && mc.mediaItemCount > 0) {
                     val pos = mc.currentPosition.coerceAtLeast(0L)
                     val dur = mc.duration.coerceAtLeast(0L)
-                    PlaybackStateHolder.update { st ->
-                        if (st.positionMs != pos || st.durationMs != dur) {
-                            st.copy(positionMs = pos, durationMs = dur)
-                        } else {
-                            st
-                        }
+                    PlaybackStateHolder.updatePosition(pos)
+                    if (dur > 0 && PlaybackStateHolder.state.value.durationMs != dur) {
+                        PlaybackStateHolder.update { it.copy(durationMs = dur) }
+                    }
+                    tick++
+                    if (mc.isPlaying && tick % 12 == 0) {
+                        preferences.savePlaybackResume(mc.currentMediaItemIndex, pos)
                     }
                 }
                 delay(250L)

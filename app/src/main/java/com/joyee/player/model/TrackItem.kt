@@ -28,7 +28,12 @@ data class TrackItem(
         get() = File(filePath)
 
     val parentPath: String
-        get() = file.parent ?: ""
+        get() = filePath.substringBeforeLast('/', "")
+
+    val extensionUpper: String = displayName.substringAfterLast('.', "").uppercase(java.util.Locale.US)
+
+    val isCueTrack: Boolean
+        get() = startMs > 0L || endMs != C.TIME_END_OF_SOURCE
 
     fun formatSpecSummary(): String {
         val parts = mutableListOf<String>()

@@ -18,6 +18,7 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.mutableStateOf
 import androidx.core.content.ContextCompat
 import com.joyee.player.data.PlaylistRepository
+import com.joyee.player.data.PreferencesStore
 import com.joyee.player.debug.DebugLogger
 import com.joyee.player.nativebridge.AudioDecoderBridge
 import com.joyee.player.player.PlayerControllerManager
@@ -26,6 +27,7 @@ import com.joyee.player.ui.JoyeePlayerApp
 class MainActivity : ComponentActivity() {
 
     private lateinit var repository: PlaylistRepository
+    private lateinit var preferences: PreferencesStore
     private lateinit var controllerManager: PlayerControllerManager
     private val hasStoragePermissionState = mutableStateOf(false)
 
@@ -44,7 +46,8 @@ class MainActivity : ComponentActivity() {
         )
 
         repository = PlaylistRepository(applicationContext)
-        controllerManager = PlayerControllerManager(applicationContext, repository)
+        preferences = PreferencesStore(applicationContext)
+        controllerManager = PlayerControllerManager(applicationContext, repository, preferences)
         controllerManager.connect()
 
         refreshPermissions()
@@ -58,6 +61,7 @@ class MainActivity : ComponentActivity() {
                     onRequestStoragePermission = { requestStoragePermission() },
                     controllerManager = controllerManager,
                     repository = repository,
+                    preferences = preferences,
                     onExitApp = {
                         controllerManager.exitPlayback()
                         finish()

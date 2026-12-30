@@ -22,7 +22,6 @@ data class PlaybackUiState(
     val queue: List<TrackItem> = emptyList(),
     val currentIndex: Int = -1,
     val isPlaying: Boolean = false,
-    val positionMs: Long = 0L,
     val durationMs: Long = 0L,
     val playMode: PlayMode = PlayMode.LOOP_ALL,
     val activeCodecSummary: String = "",
@@ -35,16 +34,29 @@ data class PlaybackUiState(
 /**
  * Global reactive playback state bus shared across MainActivity,
  * v1.5 sleep timer, and v2.0 lockscreen/widgets (v1.0 reserved interface #3).
+ * High-frequency position updates are isolated in [positionMs] so list UIs
+ * do not recompose every 250ms.
  */
 object PlaybackStateHolder {
     private val _state = MutableStateFlow(PlaybackUiState())
     val state: StateFlow<PlaybackUiState> = _state.asStateFlow()
 
+    private val _positionMs = MutableStateFlow(0L)
+    val positionMs: StateFlow<Long> = _positionMs.asStateFlow()
+
     fun update(transform: (PlaybackUiState) -> PlaybackUiState) {
         _state.update(transform)
     }
 
+    fun updatePosition(posMs: Long) {
+        val safe = posMs.coerceAtLeast(0L)
+        if (_positionMs.value != safe) {
+            _positionMs.value = safe
+        }
+    }
+
     fun reset() {
         _state.value = PlaybackUiState()
+        _positionMs.value = 0L
     }
 }
