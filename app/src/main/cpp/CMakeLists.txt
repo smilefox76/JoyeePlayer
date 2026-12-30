@@ -28,6 +28,8 @@ target_include_directories(joyee_audio PRIVATE
 )
 
 target_link_options(joyee_audio PRIVATE
+    -Wl,-Bsymbolic
+    -Wl,--exclude-libs,ALL
     -Wl,-z,max-page-size=16384
     -Wl,-z,relro
     -Wl,-z,now
