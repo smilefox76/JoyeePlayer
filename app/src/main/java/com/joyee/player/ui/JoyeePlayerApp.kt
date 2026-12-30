@@ -680,7 +680,6 @@ private fun NowPlayingTab(
     val lyricProvider = remember { LrcLyricProvider() }
     var artwork by remember(track?.filePath) { mutableStateOf<Bitmap?>(null) }
     var lyrics by remember(track?.id) { mutableStateOf<List<LyricLine>>(emptyList()) }
-    var showLyrics by remember { mutableStateOf(false) }
 
     LaunchedEffect(track?.id) {
         artwork = if (track != null) AudioFileScanner.loadArtwork(track) else null
@@ -690,54 +689,38 @@ private fun NowPlayingTab(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 24.dp, vertical = 14.dp),
+            .padding(horizontal = 20.dp, vertical = 10.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        if (showLyrics) {
-            SyncedLyricBox(
-                lyrics = lyrics,
-                onSeekTo = onSeekTo,
-                onBackToCover = { showLyrics = false },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-            )
-        } else {
-            Surface(
-                modifier = Modifier
-                    .fillMaxWidth(0.70f)
-                    .aspectRatio(1f)
-                    .clip(RoundedCornerShape(16.dp))
-                    .clickable { showLyrics = true },
-                color = MaterialTheme.colorScheme.surfaceVariant,
-                tonalElevation = 2.dp
-            ) {
-                val bmp = artwork
-                if (bmp != null) {
-                    Image(
-                        bitmap = bmp.asImageBitmap(),
-                        contentDescription = "专辑封面（点击切换歌词）",
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                } else {
-                    Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-                        Icon(
-                            imageVector = Icons.Default.Album,
-                            contentDescription = null,
-                            modifier = Modifier.size(96.dp),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
-                        )
-                    }
-                }
-            }
-            if (lyrics.isNotEmpty()) {
-                Text(
-                    text = "已加载本地歌词 (${lyrics.size} 行) · 点击封面查看",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary
+        Surface(
+            modifier = Modifier
+                .size(210.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .then(
+                    if (track != null) Modifier.clickable { onShowProperties(track) }
+                    else Modifier
+                ),
+            color = MaterialTheme.colorScheme.surfaceVariant,
+            tonalElevation = 2.dp
+        ) {
+            val bmp = artwork
+            if (bmp != null) {
+                Image(
+                    bitmap = bmp.asImageBitmap(),
+                    contentDescription = "专辑封面（点击查看曲目属性）",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
                 )
+            } else {
+                Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                    Icon(
+                        imageVector = Icons.Default.Album,
+                        contentDescription = null,
+                        modifier = Modifier.size(88.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+                    )
+                }
             }
         }
 
@@ -745,9 +728,12 @@ private fun NowPlayingTab(
             text = track?.title?.ifBlank { track.displayName } ?: "未在播放",
             style = MaterialTheme.typography.titleLarge,
             fontWeight = FontWeight.Bold,
-            maxLines = 2,
+            maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            textAlign = TextAlign.Center
+            textAlign = TextAlign.Center,
+            modifier = Modifier
+                .fillMaxWidth()
+                .basicMarquee(iterations = Int.MAX_VALUE)
         )
 
         val artistAlbum = listOfNotNull(
@@ -760,40 +746,18 @@ private fun NowPlayingTab(
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center
             )
         }
 
-        if (state.activeCodecSummary.isNotBlank() || track != null) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                if (state.activeCodecSummary.isNotBlank()) {
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = MaterialTheme.colorScheme.secondaryContainer
-                    ) {
-                        Text(
-                            text = state.activeCodecSummary,
-                            style = MaterialTheme.typography.labelMedium,
-                            fontFamily = FontFamily.Monospace,
-                            color = MaterialTheme.colorScheme.onSecondaryContainer,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                        )
-                    }
-                }
-                if (track != null) {
-                    IconButton(onClick = { onShowProperties(track) }) {
-                        Icon(
-                            imageVector = Icons.Default.Info,
-                            contentDescription = "查看曲目属性",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-            }
-        }
+        SyncedLyricBox(
+            lyrics = lyrics,
+            onSeekTo = onSeekTo,
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+        )
 
         if (state.lastError != null) {
             Surface(
@@ -815,7 +779,6 @@ private fun NowPlayingTab(
 private fun SyncedLyricBox(
     lyrics: List<LyricLine>,
     onSeekTo: (Long) -> Unit,
-    onBackToCover: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val positionMs by PlaybackStateHolder.positionMs.collectAsState()
@@ -827,79 +790,59 @@ private fun SyncedLyricBox(
 
     LaunchedEffect(activeIndex, isSynced) {
         if (isSynced && activeIndex >= 0 && lyrics.isNotEmpty()) {
-            listState.animateScrollToItem((activeIndex - 2).coerceAtLeast(0))
+            listState.animateScrollToItem((activeIndex - 1).coerceAtLeast(0))
         }
     }
 
     Surface(
-        modifier = modifier.clip(RoundedCornerShape(16.dp)),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+        modifier = modifier.clip(RoundedCornerShape(12.dp)),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
     ) {
         if (lyrics.isEmpty()) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .clickable { onBackToCover() }
-                    .padding(16.dp),
+                    .padding(12.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
-                    text = "未找到外挂 .lrc 或音频内嵌歌词\n点击返回专辑封面",
+                    text = "暂无歌词",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                     textAlign = TextAlign.Center
                 )
             }
         } else {
-            Column(modifier = Modifier.fillMaxSize()) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 4.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                itemsIndexed(lyrics, key = { idx, line -> "${idx}_${line.timestampMs}" }) { idx, line ->
+                    val active = isSynced && idx == activeIndex
                     Text(
-                        text = if (isSynced) "点击任意行跳转" else "纯文本歌词（无时间轴）",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        text = line.text,
+                        style = if (active) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.bodyMedium,
+                        fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
+                        color = when {
+                            active -> MaterialTheme.colorScheme.primary
+                            !isSynced -> MaterialTheme.colorScheme.onSurface
+                            else -> MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .then(
+                                if (line.timestampMs >= 0L) {
+                                    Modifier.clickable { onSeekTo(line.timestampMs) }
+                                } else {
+                                    Modifier
+                                }
+                            )
+                            .padding(vertical = 3.dp)
                     )
-                    TextButton(onClick = onBackToCover) {
-                        Text("返回封面")
-                    }
-                }
-                LazyColumn(
-                    state = listState,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f)
-                        .padding(horizontal = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    itemsIndexed(lyrics, key = { idx, line -> "${idx}_${line.timestampMs}" }) { idx, line ->
-                        val active = isSynced && idx == activeIndex
-                        Text(
-                            text = line.text,
-                            style = if (active) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.bodyMedium,
-                            fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
-                            color = when {
-                                active -> MaterialTheme.colorScheme.primary
-                                !isSynced -> MaterialTheme.colorScheme.onSurface
-                                else -> MaterialTheme.colorScheme.onSurfaceVariant
-                            },
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .then(
-                                    if (line.timestampMs >= 0L) {
-                                        Modifier.clickable { onSeekTo(line.timestampMs) }
-                                    } else {
-                                        Modifier
-                                    }
-                                )
-                                .padding(vertical = 4.dp)
-                        )
-                    }
                 }
             }
         }
