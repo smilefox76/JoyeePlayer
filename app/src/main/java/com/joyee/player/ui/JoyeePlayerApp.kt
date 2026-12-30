@@ -1,15 +1,21 @@
 package com.joyee.player.ui
 
 import android.graphics.Bitmap
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -803,8 +809,25 @@ private fun SyncedLyricBox(
     }
 
     LaunchedEffect(activeIndex, isSynced) {
-        if (isSynced && activeIndex >= 0 && lyrics.isNotEmpty()) {
-            listState.animateScrollToItem((activeIndex - 1).coerceAtLeast(0))
+        if (!isSynced || activeIndex < 0 || lyrics.isEmpty()) return@LaunchedEffect
+        if (listState.isScrollInProgress) return@LaunchedEffect
+        val layoutInfo = listState.layoutInfo
+        val viewportCenter = (layoutInfo.viewportStartOffset + layoutInfo.viewportEndOffset) / 2
+        val targetItem = layoutInfo.visibleItemsInfo.firstOrNull { it.index == activeIndex }
+        if (targetItem != null) {
+            val itemCenter = targetItem.offset + targetItem.size / 2
+            val delta = (itemCenter - viewportCenter).toFloat()
+            if (kotlin.math.abs(delta) > 2f) {
+                listState.animateScrollBy(
+                    value = delta,
+                    animationSpec = tween(durationMillis = 480, easing = FastOutSlowInEasing)
+                )
+            }
+        } else {
+            listState.animateScrollToItem(
+                index = activeIndex,
+                scrollOffset = -(viewportCenter - 40).coerceAtLeast(0)
+            )
         }
     }
 
@@ -827,36 +850,58 @@ private fun SyncedLyricBox(
                 )
             }
         } else {
-            LazyColumn(
-                state = listState,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                itemsIndexed(lyrics, key = { idx, line -> "${idx}_${line.timestampMs}" }) { idx, line ->
-                    val active = isSynced && idx == activeIndex
-                    Text(
-                        text = line.text,
-                        style = if (active) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.bodyMedium,
-                        fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
-                        color = when {
-                            active -> MaterialTheme.colorScheme.primary
-                            !isSynced -> MaterialTheme.colorScheme.onSurface
-                            else -> MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .then(
-                                if (line.timestampMs >= 0L) {
-                                    Modifier.clickable { onSeekTo(line.timestampMs) }
-                                } else {
-                                    Modifier
-                                }
-                            )
-                            .padding(vertical = 3.dp)
-                    )
+            BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                val verticalPad = if (isSynced) {
+                    (maxHeight / 2 - 22.dp).coerceAtLeast(16.dp)
+                } else {
+                    10.dp
+                }
+                LazyColumn(
+                    state = listState,
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = verticalPad),
+                    modifier = Modifier.fillMaxSize(),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    itemsIndexed(lyrics, key = { idx, line -> "${idx}_${line.timestampMs}" }) { idx, line ->
+                        val active = isSynced && idx == activeIndex
+                        val textColor by animateColorAsState(
+                            targetValue = when {
+                                active -> MaterialTheme.colorScheme.primary
+                                !isSynced -> MaterialTheme.colorScheme.onSurface
+                                else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+                            },
+                            animationSpec = tween(durationMillis = 280),
+                            label = "lyricTextColor"
+                        )
+                        val bgColor by animateColorAsState(
+                            targetValue = if (active) {
+                                MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                            } else {
+                                androidx.compose.ui.graphics.Color.Transparent
+                            },
+                            animationSpec = tween(durationMillis = 280),
+                            label = "lyricBgColor"
+                        )
+                        Text(
+                            text = line.text,
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
+                            color = textColor,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(bgColor)
+                                .then(
+                                    if (line.timestampMs >= 0L) {
+                                        Modifier.clickable { onSeekTo(line.timestampMs) }
+                                    } else {
+                                        Modifier
+                                    }
+                                )
+                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                        )
+                    }
                 }
             }
         }
