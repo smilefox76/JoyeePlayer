@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -27,6 +28,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.AudioFile
+import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Folder
@@ -93,11 +95,14 @@ import com.joyee.player.data.FolderSortOrder
 import com.joyee.player.data.PlaylistRepository
 import com.joyee.player.data.PreferencesStore
 import com.joyee.player.debug.DebugLogger
+import com.joyee.player.lyrics.LrcLyricProvider
+import com.joyee.player.lyrics.LyricLine
 import com.joyee.player.model.TrackItem
 import com.joyee.player.player.PlayMode
 import com.joyee.player.player.PlaybackStateHolder
 import com.joyee.player.player.PlaybackUiState
 import com.joyee.player.player.PlayerControllerManager
+import com.joyee.player.player.SleepTimerManager
 import com.joyee.player.storage.AudioFileScanner
 import com.joyee.player.storage.FolderBrowseResult
 import kotlinx.coroutines.Dispatchers
@@ -112,11 +117,13 @@ fun JoyeePlayerApp(
     hasStoragePermission: Boolean,
     onRequestStoragePermission: () -> Unit,
     controllerManager: PlayerControllerManager,
+    sleepTimerManager: SleepTimerManager,
     repository: PlaylistRepository,
     preferences: PreferencesStore,
     onExitApp: () -> Unit
 ) {
     val playbackState by PlaybackStateHolder.state.collectAsState()
+    val sleepTimerState by sleepTimerManager.state.collectAsState()
     val scope = rememberCoroutineScope()
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { 3 })
 
@@ -147,6 +154,7 @@ fun JoyeePlayerApp(
     var showDebugDialog by remember { mutableStateOf(false) }
     var showOverflowMenu by remember { mutableStateOf(false) }
     var showSearchDialog by remember { mutableStateOf(false) }
+    var showSleepTimerDialog by remember { mutableStateOf(false) }
     var activeCueFile by remember { mutableStateOf<File?>(null) }
     var propertyTrack by remember { mutableStateOf<TrackItem?>(null) }
 
@@ -220,6 +228,15 @@ fun JoyeePlayerApp(
                         }
                     }) {
                         Icon(Icons.Default.MyLocation, contentDescription = "定位当前播放曲目")
+                    }
+
+                    IconButton(onClick = { showSleepTimerDialog = true }) {
+                        Icon(
+                            imageVector = Icons.Default.Bedtime,
+                            contentDescription = "睡眠定时",
+                            tint = if (sleepTimerState.active) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
 
                     if (BuildConfig.DEBUG) {
@@ -364,6 +381,7 @@ fun JoyeePlayerApp(
 
                     2 -> NowPlayingTab(
                         state = playbackState,
+                        onSeekTo = { controllerManager.seekTo(it) },
                         onShowProperties = { track -> propertyTrack = track }
                     )
                 }
@@ -407,6 +425,13 @@ fun JoyeePlayerApp(
             onPlayResults = { tracks, idx -> controllerManager.playTracks(tracks, idx) },
             onAppendResults = { tracks -> controllerManager.appendToQueue(tracks, deduplicate = true) },
             onDismiss = { showSearchDialog = false }
+        )
+    }
+
+    if (showSleepTimerDialog) {
+        SleepTimerDialog(
+            timerManager = sleepTimerManager,
+            onDismiss = { showSleepTimerDialog = false }
         )
     }
 
@@ -630,47 +655,71 @@ private fun FolderBrowserTab(
 @Composable
 private fun NowPlayingTab(
     state: PlaybackUiState,
+    onSeekTo: (Long) -> Unit,
     onShowProperties: (TrackItem) -> Unit
 ) {
     val track = state.currentTrack
+    val lyricProvider = remember { LrcLyricProvider() }
     var artwork by remember(track?.filePath) { mutableStateOf<Bitmap?>(null) }
+    var lyrics by remember(track?.id) { mutableStateOf<List<LyricLine>>(emptyList()) }
+    var showLyrics by remember { mutableStateOf(false) }
 
-    LaunchedEffect(track?.filePath) {
+    LaunchedEffect(track?.id) {
         artwork = if (track != null) AudioFileScanner.loadArtwork(track) else null
+        lyrics = if (track != null) lyricProvider.loadLyrics(track) else emptyList()
     }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 24.dp, vertical = 16.dp),
+            .padding(horizontal = 24.dp, vertical = 14.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth(0.72f)
-                .aspectRatio(1f)
-                .clip(RoundedCornerShape(16.dp)),
-            color = MaterialTheme.colorScheme.surfaceVariant,
-            tonalElevation = 2.dp
-        ) {
-            val bmp = artwork
-            if (bmp != null) {
-                Image(
-                    bitmap = bmp.asImageBitmap(),
-                    contentDescription = "专辑封面",
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
-                )
-            } else {
-                Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-                    Icon(
-                        imageVector = Icons.Default.Album,
-                        contentDescription = null,
-                        modifier = Modifier.size(96.dp),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+        if (showLyrics) {
+            SyncedLyricBox(
+                lyrics = lyrics,
+                onSeekTo = onSeekTo,
+                onBackToCover = { showLyrics = false },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+            )
+        } else {
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth(0.70f)
+                    .aspectRatio(1f)
+                    .clip(RoundedCornerShape(16.dp))
+                    .clickable { showLyrics = true },
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                tonalElevation = 2.dp
+            ) {
+                val bmp = artwork
+                if (bmp != null) {
+                    Image(
+                        bitmap = bmp.asImageBitmap(),
+                        contentDescription = "专辑封面（点击切换歌词）",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
                     )
+                } else {
+                    Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                        Icon(
+                            imageVector = Icons.Default.Album,
+                            contentDescription = null,
+                            modifier = Modifier.size(96.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+                        )
+                    }
                 }
+            }
+            if (lyrics.isNotEmpty()) {
+                Text(
+                    text = "已加载本地歌词 (${lyrics.size} 行) · 点击封面查看",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary
+                )
             }
         }
 
@@ -739,6 +788,91 @@ private fun NowPlayingTab(
                     color = MaterialTheme.colorScheme.onErrorContainer,
                     modifier = Modifier.padding(10.dp)
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SyncedLyricBox(
+    lyrics: List<LyricLine>,
+    onSeekTo: (Long) -> Unit,
+    onBackToCover: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val positionMs by PlaybackStateHolder.positionMs.collectAsState()
+    val listState = rememberLazyListState()
+    val activeIndex = remember(lyrics, positionMs) {
+        lyrics.indexOfLast { it.timestampMs <= positionMs }
+    }
+
+    LaunchedEffect(activeIndex) {
+        if (activeIndex >= 0 && lyrics.isNotEmpty()) {
+            listState.animateScrollToItem((activeIndex - 2).coerceAtLeast(0))
+        }
+    }
+
+    Surface(
+        modifier = modifier.clip(RoundedCornerShape(16.dp)),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+    ) {
+        if (lyrics.isEmpty()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clickable { onBackToCover() }
+                    .padding(16.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "未找到同目录同名 .lrc 歌词文件\n点击返回专辑封面",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center
+                )
+            }
+        } else {
+            Column(modifier = Modifier.fillMaxSize()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "点击任意行跳转",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    TextButton(onClick = onBackToCover) {
+                        Text("返回封面")
+                    }
+                }
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .padding(horizontal = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    itemsIndexed(lyrics, key = { idx, line -> "${idx}_${line.timestampMs}" }) { idx, line ->
+                        val active = idx == activeIndex
+                        Text(
+                            text = line.text,
+                            style = if (active) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.bodyMedium,
+                            fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
+                            color = if (active) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onSeekTo(line.timestampMs) }
+                                .padding(vertical = 4.dp)
+                        )
+                    }
+                }
             }
         }
     }
