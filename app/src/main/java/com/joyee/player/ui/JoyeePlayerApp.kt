@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -70,6 +71,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
@@ -79,6 +81,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -92,15 +95,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.joyee.player.BuildConfig
 import com.joyee.player.data.FavoriteFolder
 import com.joyee.player.data.FolderSortOrder
+import com.joyee.player.data.FontScaleOption
 import com.joyee.player.data.PlaylistRepository
 import com.joyee.player.data.PreferencesStore
 import com.joyee.player.debug.DebugLogger
@@ -157,6 +163,7 @@ fun JoyeePlayerApp(
     var favoriteFolders by remember { mutableStateOf<List<FavoriteFolder>>(emptyList()) }
     var isCurrentDirFavorite by remember { mutableStateOf(false) }
     var sortOrder by remember { mutableStateOf(preferences.folderSortOrder) }
+    var fontScaleOption by remember { mutableStateOf(preferences.fontScaleOption) }
 
     var showFavoritesDialog by remember { mutableStateOf(false) }
     var showDebugDialog by remember { mutableStateOf(false) }
@@ -164,6 +171,7 @@ fun JoyeePlayerApp(
     var showSearchDialog by remember { mutableStateOf(false) }
     var showSleepTimerDialog by remember { mutableStateOf(false) }
     var showHelpDialog by remember { mutableStateOf(false) }
+    var showFontScaleDialog by remember { mutableStateOf(false) }
     var activeCueFile by remember { mutableStateOf<File?>(null) }
     var propertyTrack by remember { mutableStateOf<TrackItem?>(null) }
     var dirProbeJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
@@ -217,6 +225,15 @@ fun JoyeePlayerApp(
         }
     }
 
+    val baseDensity = LocalDensity.current
+    val scaledDensity = remember(baseDensity, fontScaleOption) {
+        Density(
+            density = baseDensity.density,
+            fontScale = baseDensity.fontScale * fontScaleOption.scale
+        )
+    }
+
+    CompositionLocalProvider(LocalDensity provides scaledDensity) {
     Scaffold(
         topBar = {
             TopAppBar(
@@ -296,6 +313,13 @@ fun JoyeePlayerApp(
                                 }
                             )
                             DropdownMenuItem(
+                                text = { Text("字体大小（${fontScaleOption.label}）") },
+                                onClick = {
+                                    showOverflowMenu = false
+                                    showFontScaleDialog = true
+                                }
+                            )
+                            DropdownMenuItem(
                                 text = { Text("使用帮助") },
                                 onClick = {
                                     showOverflowMenu = false
@@ -317,7 +341,6 @@ fun JoyeePlayerApp(
         bottomBar = {
             PersistentPlayerBottomBar(
                 state = playbackState,
-                onOpenDebug = { showDebugDialog = true },
                 onSeekTo = { controllerManager.seekTo(it) },
                 onSeekBy = { controllerManager.seekBy(it) },
                 onCyclePlayMode = { controllerManager.cyclePlayMode() },
@@ -469,6 +492,18 @@ fun JoyeePlayerApp(
         )
     }
 
+    if (showFontScaleDialog) {
+        FontScaleDialog(
+            current = fontScaleOption,
+            onSelect = { selected ->
+                fontScaleOption = selected
+                preferences.fontScaleOption = selected
+                showFontScaleDialog = false
+            },
+            onDismiss = { showFontScaleDialog = false }
+        )
+    }
+
     if (showHelpDialog) {
         HelpDialog(onDismiss = { showHelpDialog = false })
     }
@@ -478,6 +513,7 @@ fun JoyeePlayerApp(
             track = tr,
             onDismiss = { propertyTrack = null }
         )
+    }
     }
 }
 
@@ -911,7 +947,6 @@ private fun SyncedLyricBox(
 @Composable
 private fun PersistentPlayerBottomBar(
     state: PlaybackUiState,
-    onOpenDebug: () -> Unit,
     onSeekTo: (Long) -> Unit,
     onSeekBy: (Long) -> Unit,
     onCyclePlayMode: () -> Unit,
@@ -921,8 +956,6 @@ private fun PersistentPlayerBottomBar(
     onOpenFavorites: () -> Unit
 ) {
     val positionMs by PlaybackStateHolder.positionMs.collectAsState()
-    val debugLogs by DebugLogger.logs.collectAsState()
-    val latestDebugLine = if (BuildConfig.ENABLE_DEBUG_CONSOLE) debugLogs.lastOrNull()?.formatLine() else null
 
     var dragging by remember { mutableStateOf(false) }
     var dragPosMs by remember { mutableFloatStateOf(0f) }
@@ -934,23 +967,9 @@ private fun PersistentPlayerBottomBar(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 6.dp)
+                .navigationBarsPadding()
+                .padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 14.dp)
         ) {
-            if (latestDebugLine != null) {
-                Text(
-                    text = "DBG: $latestDebugLine",
-                    fontSize = 10.sp,
-                    fontFamily = FontFamily.Monospace,
-                    color = MaterialTheme.colorScheme.primary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { onOpenDebug() }
-                        .padding(bottom = 2.dp)
-                )
-            }
-
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
@@ -1066,6 +1085,45 @@ private fun FavoriteFoldersDialog(
                                 Icon(Icons.Default.Delete, contentDescription = "移除收藏")
                             }
                         }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("关闭") }
+        }
+    )
+}
+
+@Composable
+private fun FontScaleDialog(
+    current: FontScaleOption,
+    onSelect: (FontScaleOption) -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("字体大小") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                FontScaleOption.entries.forEach { option ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable { onSelect(option) }
+                            .padding(horizontal = 6.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        RadioButton(
+                            selected = option == current,
+                            onClick = { onSelect(option) }
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "${option.label}（${option.scale}x）",
+                            style = MaterialTheme.typography.bodyLarge
+                        )
                     }
                 }
             }

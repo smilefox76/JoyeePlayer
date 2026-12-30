@@ -9,6 +9,13 @@ enum class FolderSortOrder(val label: String) {
     MODIFIED_DESC("修改时间 新→旧")
 }
 
+enum class FontScaleOption(val label: String, val scale: Float) {
+    SMALL("小", 0.9f),
+    STANDARD("标准", 1.0f),
+    LARGE("大", 1.1f),
+    EXTRA_LARGE("超大", 1.2f)
+}
+
 class PreferencesStore(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences(
         "joyee_player_prefs",
@@ -53,6 +60,16 @@ class PreferencesStore(context: Context) {
             prefs.edit().putString(KEY_FOLDER_SORT, value.name).apply()
         }
 
+    var fontScaleOption: FontScaleOption
+        get() {
+            val raw = prefs.getString(KEY_FONT_SCALE, FontScaleOption.STANDARD.name)
+            return runCatching { FontScaleOption.valueOf(raw ?: FontScaleOption.STANDARD.name) }
+                .getOrDefault(FontScaleOption.STANDARD)
+        }
+        set(value) {
+            prefs.edit().putString(KEY_FONT_SCALE, value.name).apply()
+        }
+
     fun savePlaybackResume(index: Int, positionMs: Long) {
         prefs.edit()
             .putInt(KEY_LAST_TRACK_INDEX, index.coerceAtLeast(0))
@@ -66,5 +83,6 @@ class PreferencesStore(context: Context) {
         private const val KEY_LAST_POSITION_MS = "last_position_ms"
         private const val KEY_PLAY_MODE = "play_mode"
         private const val KEY_FOLDER_SORT = "folder_sort_order"
+        private const val KEY_FONT_SCALE = "font_scale_option"
     }
 }

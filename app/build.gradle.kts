@@ -13,8 +13,8 @@ android {
         applicationId = "com.joyee.player"
         minSdk = 26
         targetSdk = 35
-        versionCode = 4
-        versionName = "0.5.1-v1.5.1"
+        versionCode = 5
+        versionName = "0.5.2-v1.5.2"
 
         ndk {
             abiFilters += listOf("arm64-v8a")
