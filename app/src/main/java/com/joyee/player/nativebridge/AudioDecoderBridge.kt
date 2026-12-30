@@ -74,6 +74,17 @@ object AudioDecoderBridge {
         return runCatching { nativeExtractArtwork(path) }.getOrNull()
     }
 
+    fun probeStreamInfo(path: String): NativeStreamInfo? {
+        if (!isLoaded) return null
+        val handle = nativeOpen(path)
+        if (handle == 0L) return null
+        return try {
+            getStreamInfo(handle)
+        } finally {
+            nativeClose(handle)
+        }
+    }
+
     private external fun nativeGetEngineSummary(): String
     private external fun nativeGetLastError(): String
     private external fun nativeOpen(path: String): Long

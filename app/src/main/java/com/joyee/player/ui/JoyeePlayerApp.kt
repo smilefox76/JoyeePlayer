@@ -30,6 +30,8 @@ import androidx.compose.material.icons.filled.AudioFile
 import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.Pause
@@ -133,6 +135,8 @@ fun JoyeePlayerApp(
     var showFavoritesDialog by remember { mutableStateOf(false) }
     var showDebugDialog by remember { mutableStateOf(false) }
     var showOverflowMenu by remember { mutableStateOf(false) }
+    var activeCueFile by remember { mutableStateOf<File?>(null) }
+    var propertyTrack by remember { mutableStateOf<TrackItem?>(null) }
 
     fun reloadDirectory(target: File) {
         currentDir = target
@@ -309,6 +313,7 @@ fun JoyeePlayerApp(
                             }
                         },
                         onOpenDir = { dir -> reloadDirectory(dir) },
+                        onOpenCue = { cue -> activeCueFile = cue },
                         onPlayTrack = { tracks, index ->
                             controllerManager.playTracks(tracks, index)
                         }
@@ -321,7 +326,10 @@ fun JoyeePlayerApp(
                         onRemoveIndex = { controllerManager.removeFromQueue(it) }
                     )
 
-                    2 -> NowPlayingTab(state = playbackState)
+                    2 -> NowPlayingTab(
+                        state = playbackState,
+                        onShowProperties = { track -> propertyTrack = track }
+                    )
                 }
             }
         }
@@ -348,6 +356,21 @@ fun JoyeePlayerApp(
     if (BuildConfig.DEBUG && showDebugDialog) {
         DebugConsoleDialog(onDismiss = { showDebugDialog = false })
     }
+
+    activeCueFile?.let { cue ->
+        CueSheetDialog(
+            cueFile = cue,
+            onPlayTracks = { tracks, idx -> controllerManager.playTracks(tracks, idx) },
+            onDismiss = { activeCueFile = null }
+        )
+    }
+
+    propertyTrack?.let { tr ->
+        TrackPropertiesDialog(
+            track = tr,
+            onDismiss = { propertyTrack = null }
+        )
+    }
 }
 
 @Composable
@@ -361,6 +384,7 @@ private fun FolderBrowserTab(
     onRefresh: () -> Unit,
     onToggleFavorite: () -> Unit,
     onOpenDir: (File) -> Unit,
+    onOpenCue: (File) -> Unit,
     onPlayTrack: (List<TrackItem>, Int) -> Unit
 ) {
     if (!hasStoragePermission) {
@@ -444,7 +468,7 @@ private fun FolderBrowserTab(
                 color = MaterialTheme.colorScheme.error,
                 modifier = Modifier.padding(16.dp)
             )
-        } else if (browseResult.directories.isEmpty() && browseResult.audioTracks.isEmpty()) {
+        } else if (browseResult.directories.isEmpty() && browseResult.cueFiles.isEmpty() && browseResult.audioTracks.isEmpty()) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text(
                     text = "当前目录没有子文件夹或支持的音频文件",
@@ -473,6 +497,38 @@ private fun FolderBrowserTab(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
+                    }
+                    HorizontalDivider(thickness = 0.5.dp)
+                }
+
+                items(browseResult.cueFiles, key = { "cue_${it.absolutePath}" }) { cue ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onOpenCue(cue) }
+                            .padding(horizontal = 16.dp, vertical = 11.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.LibraryMusic,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.tertiary
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = cue.name,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "CUE 分轨专辑 · 点击展开播放",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.tertiary
+                            )
+                        }
                     }
                     HorizontalDivider(thickness = 0.5.dp)
                 }
@@ -608,7 +664,10 @@ private fun QueueTab(
 }
 
 @Composable
-private fun NowPlayingTab(state: PlaybackUiState) {
+private fun NowPlayingTab(
+    state: PlaybackUiState,
+    onShowProperties: (TrackItem) -> Unit
+) {
     val track = state.currentTrack
     var artwork by remember(track?.filePath) { mutableStateOf<Bitmap?>(null) }
 
@@ -674,18 +733,34 @@ private fun NowPlayingTab(state: PlaybackUiState) {
             )
         }
 
-        if (state.activeCodecSummary.isNotBlank()) {
-            Surface(
-                shape = RoundedCornerShape(8.dp),
-                color = MaterialTheme.colorScheme.secondaryContainer
+        if (state.activeCodecSummary.isNotBlank() || track != null) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Text(
-                    text = state.activeCodecSummary,
-                    style = MaterialTheme.typography.labelMedium,
-                    fontFamily = FontFamily.Monospace,
-                    color = MaterialTheme.colorScheme.onSecondaryContainer,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                )
+                if (state.activeCodecSummary.isNotBlank()) {
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = MaterialTheme.colorScheme.secondaryContainer
+                    ) {
+                        Text(
+                            text = state.activeCodecSummary,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontFamily = FontFamily.Monospace,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                        )
+                    }
+                }
+                if (track != null) {
+                    IconButton(onClick = { onShowProperties(track) }) {
+                        Icon(
+                            imageVector = Icons.Default.Info,
+                            contentDescription = "查看曲目属性",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
             }
         }
 

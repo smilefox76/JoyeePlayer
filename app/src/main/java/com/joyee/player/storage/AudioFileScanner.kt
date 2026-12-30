@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.os.Environment
 import android.util.LruCache
+import com.joyee.player.data.FolderSortOrder
 import com.joyee.player.model.TrackItem
 import com.joyee.player.nativebridge.AudioDecoderBridge
 import kotlinx.coroutines.Dispatchers
@@ -13,6 +14,7 @@ import java.io.File
 data class FolderBrowseResult(
     val currentDir: File,
     val directories: List<File>,
+    val cueFiles: List<File> = emptyList(),
     val audioTracks: List<TrackItem>,
     val error: String? = null
 )
@@ -42,23 +44,67 @@ object AudioFileScanner {
         return file.extension.lowercase() in supportedExtensions
     }
 
-    suspend fun listDirectory(dir: File): FolderBrowseResult = withContext(Dispatchers.IO) {
+    fun isCueFile(file: File): Boolean {
+        return file.isFile && file.extension.equals("cue", ignoreCase = true)
+    }
+
+    suspend fun listDirectory(
+        dir: File,
+        sortOrder: FolderSortOrder = FolderSortOrder.NAME_ASC
+    ): FolderBrowseResult = withContext(Dispatchers.IO) {
         if (!dir.exists() || !dir.isDirectory) {
-            return@withContext FolderBrowseResult(dir, emptyList(), emptyList(), "目录不存在: ${dir.absolutePath}")
+            return@withContext FolderBrowseResult(dir, emptyList(), emptyList(), emptyList(), "目录不存在: ${dir.absolutePath}")
         }
         val children = dir.listFiles()
-            ?: return@withContext FolderBrowseResult(dir, emptyList(), emptyList(), "无法读取目录（请确认已授予文件访问权限）")
+            ?: return@withContext FolderBrowseResult(dir, emptyList(), emptyList(), emptyList(), "无法读取目录（请确认已授予文件访问权限）")
+
+        val dirComparator: Comparator<File> = when (sortOrder) {
+            FolderSortOrder.NAME_ASC -> compareBy(String.CASE_INSENSITIVE_ORDER) { it.name }
+            FolderSortOrder.NAME_DESC -> compareByDescending(String.CASE_INSENSITIVE_ORDER) { it.name }
+            FolderSortOrder.MODIFIED_DESC -> compareByDescending<File> { it.lastModified() }
+                .thenBy(String.CASE_INSENSITIVE_ORDER) { it.name }
+        }
 
         val dirs = children
             .filter { it.isDirectory && !it.name.startsWith(".") }
-            .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name })
+            .sortedWith(dirComparator)
+
+        val cues = children
+            .filter { isCueFile(it) }
+            .sortedWith(dirComparator)
 
         val tracks = children
             .filter { isSupportedAudio(it) }
-            .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name })
+            .sortedWith(dirComparator)
             .map { TrackItem.fromFile(it) }
 
-        FolderBrowseResult(dir, dirs, tracks)
+        FolderBrowseResult(dir, dirs, cues, tracks)
+    }
+
+    suspend fun searchRecursive(
+        rootDir: File,
+        query: String,
+        maxResults: Int = 200
+    ): List<TrackItem> = withContext(Dispatchers.IO) {
+        val needle = query.trim()
+        if (needle.isEmpty() || !rootDir.exists() || !rootDir.isDirectory) return@withContext emptyList()
+        val results = mutableListOf<TrackItem>()
+        val queue = ArrayDeque<File>()
+        queue.add(rootDir)
+
+        while (queue.isNotEmpty() && results.size < maxResults) {
+            val dir = queue.removeFirst()
+            val files = dir.listFiles() ?: continue
+            for (f in files) {
+                if (results.size >= maxResults) break
+                if (f.isDirectory && !f.name.startsWith(".")) {
+                    queue.add(f)
+                } else if (isSupportedAudio(f) && f.name.contains(needle, ignoreCase = true)) {
+                    results += TrackItem.fromFile(f)
+                }
+            }
+        }
+        results.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.displayName })
     }
 
     suspend fun loadArtwork(track: TrackItem): Bitmap? = withContext(Dispatchers.IO) {
