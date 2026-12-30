@@ -1,157 +1,118 @@
 package com.joyee.player
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Environment
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
+import androidx.compose.runtime.mutableStateOf
+import androidx.core.content.ContextCompat
+import com.joyee.player.data.PlaylistRepository
+import com.joyee.player.debug.DebugLogger
 import com.joyee.player.nativebridge.AudioDecoderBridge
+import com.joyee.player.player.PlayerControllerManager
+import com.joyee.player.ui.JoyeePlayerApp
 
 class MainActivity : ComponentActivity() {
+
+    private lateinit var repository: PlaylistRepository
+    private lateinit var controllerManager: PlayerControllerManager
+    private val hasStoragePermissionState = mutableStateOf(false)
+
+    private val legacyPermissionsLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) {
+        refreshPermissions()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        DebugLogger.i(
+            "App",
+            "MainActivity onCreate | v${BuildConfig.VERSION_NAME} | API ${Build.VERSION.SDK_INT} | nativeLoaded=${AudioDecoderBridge.isLoaded}"
+        )
+
+        repository = PlaylistRepository(applicationContext)
+        controllerManager = PlayerControllerManager(applicationContext, repository)
+        controllerManager.connect()
+
+        refreshPermissions()
+        requestNotificationPermissionIfNeeded()
+
         setContent {
             val colors = if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()
             MaterialTheme(colorScheme = colors) {
-                Phase0CheckScreen()
+                JoyeePlayerApp(
+                    hasStoragePermission = hasStoragePermissionState.value,
+                    onRequestStoragePermission = { requestStoragePermission() },
+                    controllerManager = controllerManager,
+                    repository = repository,
+                    onExitApp = {
+                        controllerManager.exitPlayback()
+                        finish()
+                    }
+                )
             }
         }
     }
-}
 
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun Phase0CheckScreen() {
-    val context = LocalContext.current
-    val declaredPermissions = remember(context) {
-        val pkgInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            context.packageManager.getPackageInfo(
-                context.packageName,
-                PackageManager.PackageInfoFlags.of(PackageManager.GET_PERMISSIONS.toLong())
-            )
+    override fun onResume() {
+        super.onResume()
+        refreshPermissions()
+    }
+
+    override fun onDestroy() {
+        controllerManager.release()
+        super.onDestroy()
+    }
+
+    private fun refreshPermissions() {
+        val granted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            Environment.isExternalStorageManager()
         } else {
-            @Suppress("DEPRECATION")
-            context.packageManager.getPackageInfo(
-                context.packageName,
-                PackageManager.GET_PERMISSIONS
-            )
+            ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.READ_EXTERNAL_STORAGE
+            ) == PackageManager.PERMISSION_GRANTED
         }
-        pkgInfo.requestedPermissions?.toList().orEmpty()
+        hasStoragePermissionState.value = granted
+        DebugLogger.d("Perm", "Storage permission granted=$granted")
     }
-    val hasInternetPermission = declaredPermissions.contains(Manifest.permission.INTERNET)
-    val engineSummary = remember { AudioDecoderBridge.getEngineSummary() }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("JoyeePlayer · Phase 0") }
+    private fun requestStoragePermission() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val intent = Intent(
+                Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                Uri.parse("package:$packageName")
             )
-        }
-    ) { innerPadding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .padding(16.dp)
-                .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            StatusCard(
-                title = "1. 构建与环境信息",
-                body = buildString {
-                    appendLine("包名: ${context.packageName}")
-                    appendLine("版本: ${BuildConfig.VERSION_NAME}")
-                    appendLine("targetSdk: ${context.applicationInfo.targetSdkVersion}")
-                    append("设备 Android API: ${Build.VERSION.SDK_INT} (${Build.SUPPORTED_ABIS.firstOrNull() ?: "unknown"})")
-                }
-            )
-
-            StatusCard(
-                title = "2. 纯离线权限自检",
-                body = buildString {
-                    appendLine(
-                        if (!hasInternetPermission) {
-                            "状态: 通过 — 未声明 INTERNET 权限"
-                        } else {
-                            "状态: 异常 — 检测到 INTERNET 权限"
-                        }
-                    )
-                    appendLine("已声明权限 (${declaredPermissions.size}):")
-                    declaredPermissions.forEach { perm ->
-                        appendLine("• ${perm.substringAfterLast('.')}")
-                    }
-                }.trimEnd()
-            )
-
-            StatusCard(
-                title = "3. FFmpeg 纯音频原生引擎自检",
-                body = buildString {
-                    appendLine(
-                        if (AudioDecoderBridge.isLoaded) {
-                            "libjoyee_audio.so: 加载成功"
-                        } else {
-                            "libjoyee_audio.so: 加载失败"
-                        }
-                    )
-                    append(engineSummary)
-                },
-                monospace = true
-            )
+            runCatching { startActivity(intent) }.onFailure {
+                startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+            }
+        } else {
+            legacyPermissionsLauncher.launch(arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE))
         }
     }
-}
 
-@Composable
-private fun StatusCard(
-    title: String,
-    body: String,
-    monospace: Boolean = false
-) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant
-        )
-    ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold
-            )
-            Text(
-                text = body,
-                style = MaterialTheme.typography.bodyMedium,
-                fontFamily = if (monospace) FontFamily.Monospace else FontFamily.Default
-            )
+    private fun requestNotificationPermissionIfNeeded() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val granted = ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) {
+                legacyPermissionsLauncher.launch(arrayOf(Manifest.permission.POST_NOTIFICATIONS))
+            }
         }
     }
 }
