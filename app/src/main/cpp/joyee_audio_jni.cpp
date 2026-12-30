@@ -513,3 +513,74 @@ Java_com_joyee_player_nativebridge_AudioDecoderBridge_nativeExtractArtwork(
     return result;
 }
 
+static bool isLyricsKey(const char* key) {
+    if (!key) return false;
+    std::string lower;
+    for (const char* p = key; *p; ++p) {
+        char c = *p;
+        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+        lower.push_back(c);
+    }
+    return lower == "lyrics" ||
+           lower == "lyric" ||
+           lower == "unsyncedlyrics" ||
+           lower == "syncedlyrics" ||
+           lower == "uslt" ||
+           lower == "slt" ||
+           lower == "\xc2\xa9lyr" ||
+           lower.rfind("lyrics-", 0) == 0 ||
+           lower.rfind("lyrics_", 0) == 0 ||
+           lower.rfind("unsyncedlyrics-", 0) == 0;
+}
+
+static std::string findLyricsInDict(AVDictionary* dict) {
+    if (!dict) return "";
+    AVDictionaryEntry* entry = nullptr;
+    while ((entry = av_dict_get(dict, "", entry, AV_DICT_IGNORE_SUFFIX)) != nullptr) {
+        if (entry->key && entry->value && entry->value[0] != '\0' && isLyricsKey(entry->key)) {
+            return std::string(entry->value);
+        }
+    }
+    return "";
+}
+
+extern "C" JNIEXPORT jbyteArray JNICALL
+Java_com_joyee_player_nativebridge_AudioDecoderBridge_nativeExtractLyrics(
+        JNIEnv* env,
+        jobject /* thiz */,
+        jstring jpath) {
+    if (!jpath) return nullptr;
+    const char* cpath = env->GetStringUTFChars(jpath, nullptr);
+    if (!cpath) return nullptr;
+    std::string path(cpath);
+    env->ReleaseStringUTFChars(jpath, cpath);
+
+    AVFormatContext* fmt_ctx = nullptr;
+    if (avformat_open_input(&fmt_ctx, path.c_str(), nullptr, nullptr) < 0) {
+        return nullptr;
+    }
+
+    std::string lyrics = findLyricsInDict(fmt_ctx->metadata);
+    if (lyrics.empty()) {
+        for (unsigned int i = 0; i < fmt_ctx->nb_streams; ++i) {
+            lyrics = findLyricsInDict(fmt_ctx->streams[i]->metadata);
+            if (!lyrics.empty()) break;
+        }
+    }
+
+    avformat_close_input(&fmt_ctx);
+
+    if (lyrics.empty() || lyrics.size() > 2 * 1024 * 1024) {
+        return nullptr;
+    }
+    jbyteArray arr = env->NewByteArray(static_cast<jsize>(lyrics.size()));
+    if (!arr) return nullptr;
+    env->SetByteArrayRegion(
+        arr,
+        0,
+        static_cast<jsize>(lyrics.size()),
+        reinterpret_cast<const jbyte*>(lyrics.data())
+    );
+    return arr;
+}
+

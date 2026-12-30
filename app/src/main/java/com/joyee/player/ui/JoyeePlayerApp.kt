@@ -818,12 +818,13 @@ private fun SyncedLyricBox(
 ) {
     val positionMs by PlaybackStateHolder.positionMs.collectAsState()
     val listState = rememberLazyListState()
-    val activeIndex = remember(lyrics, positionMs) {
-        lyrics.indexOfLast { it.timestampMs <= positionMs }
+    val isSynced = remember(lyrics) { lyrics.any { it.timestampMs >= 0L } }
+    val activeIndex = remember(lyrics, positionMs, isSynced) {
+        if (!isSynced) -1 else lyrics.indexOfLast { it.timestampMs <= positionMs }
     }
 
-    LaunchedEffect(activeIndex) {
-        if (activeIndex >= 0 && lyrics.isNotEmpty()) {
+    LaunchedEffect(activeIndex, isSynced) {
+        if (isSynced && activeIndex >= 0 && lyrics.isNotEmpty()) {
             listState.animateScrollToItem((activeIndex - 2).coerceAtLeast(0))
         }
     }
@@ -841,7 +842,7 @@ private fun SyncedLyricBox(
                 contentAlignment = Alignment.Center
             ) {
                 Text(
-                    text = "未找到同目录同名 .lrc 歌词文件\n点击返回专辑封面",
+                    text = "未找到外挂 .lrc 或音频内嵌歌词\n点击返回专辑封面",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center
@@ -857,7 +858,7 @@ private fun SyncedLyricBox(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "点击任意行跳转",
+                        text = if (isSynced) "点击任意行跳转" else "纯文本歌词（无时间轴）",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -874,17 +875,26 @@ private fun SyncedLyricBox(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     itemsIndexed(lyrics, key = { idx, line -> "${idx}_${line.timestampMs}" }) { idx, line ->
-                        val active = idx == activeIndex
+                        val active = isSynced && idx == activeIndex
                         Text(
                             text = line.text,
                             style = if (active) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.bodyMedium,
                             fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
-                            color = if (active) MaterialTheme.colorScheme.primary
-                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = when {
+                                active -> MaterialTheme.colorScheme.primary
+                                !isSynced -> MaterialTheme.colorScheme.onSurface
+                                else -> MaterialTheme.colorScheme.onSurfaceVariant
+                            },
                             textAlign = TextAlign.Center,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clickable { onSeekTo(line.timestampMs) }
+                                .then(
+                                    if (line.timestampMs >= 0L) {
+                                        Modifier.clickable { onSeekTo(line.timestampMs) }
+                                    } else {
+                                        Modifier
+                                    }
+                                )
                                 .padding(vertical = 4.dp)
                         )
                     }

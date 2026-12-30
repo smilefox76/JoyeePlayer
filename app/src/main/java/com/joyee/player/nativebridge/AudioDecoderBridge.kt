@@ -74,6 +74,11 @@ object AudioDecoderBridge {
         return runCatching { nativeExtractArtwork(path) }.getOrNull()
     }
 
+    fun extractLyrics(path: String): ByteArray? {
+        if (!isLoaded) return null
+        return runCatching { nativeExtractLyrics(path) }.getOrNull()
+    }
+
     fun probeStreamInfo(path: String): NativeStreamInfo? {
         if (!isLoaded) return null
         val handle = nativeOpen(path)
@@ -94,4 +99,5 @@ object AudioDecoderBridge {
     private external fun nativeSeek(handle: Long, timeUs: Long): Int
     private external fun nativeClose(handle: Long)
     private external fun nativeExtractArtwork(path: String): ByteArray?
+    private external fun nativeExtractLyrics(path: String): ByteArray?
 }
