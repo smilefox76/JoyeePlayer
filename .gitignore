@@ -1,0 +1,24 @@
+# Gradle / Android build outputs
+.gradle/
+build/
+app/build/
+app/.cxx/
+local.properties
+*.iml
+.idea/
+captures/
+.externalNativeBuild/
+.cxx/
+
+# Prebuilt FFmpeg static libs & build temp (built & cached in CI)
+app/src/main/cpp/ffmpeg/
+native/ffmpeg-build/src/
+native/ffmpeg-build/build/
+
+# Keystores & local secrets
+*.jks
+*.keystore
+
+# OS junk
+.DS_Store
+Thumbs.db
