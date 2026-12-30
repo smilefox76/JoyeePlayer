@@ -1,0 +1,551 @@
+package com.joyee.player.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.QueueMusic
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.joyee.player.data.JoyeeDatabaseHelper
+import com.joyee.player.data.PlaylistMeta
+import com.joyee.player.data.PlaylistRepository
+import com.joyee.player.model.TrackItem
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+private enum class PlaylistGroupMode(val label: String) {
+    FLAT("全部"),
+    BY_ARTIST("按歌手"),
+    BY_ALBUM("按专辑")
+}
+
+@Composable
+fun PlaylistTab(
+    activeQueue: List<TrackItem>,
+    currentQueueIndex: Int,
+    repository: PlaylistRepository,
+    onJumpQueueIndex: (Int) -> Unit,
+    onRemoveQueueIndex: (Int) -> Unit,
+    onMoveQueueItem: (Int, Int) -> Unit,
+    onPlayTracks: (List<TrackItem>, Int) -> Unit,
+    onAppendTracksToQueue: (List<TrackItem>) -> Unit,
+    onLocateSource: (TrackItem) -> Unit,
+    onShowProperties: (TrackItem) -> Unit
+) {
+    val scope = rememberCoroutineScope()
+    var playlists by remember { mutableStateOf<List<PlaylistMeta>>(emptyList()) }
+    var selectedPlaylistId by remember { mutableLongStateOf(JoyeeDatabaseHelper.DEFAULT_QUEUE_PLAYLIST_ID) }
+    var customTracks by remember { mutableStateOf<List<TrackItem>>(emptyList()) }
+    var groupMode by remember { mutableStateOf(PlaylistGroupMode.FLAT) }
+    var expandedGroups by remember { mutableStateOf<Set<String>>(emptySet()) }
+
+    var showCreateDialog by remember { mutableStateOf(false) }
+    var renameTarget by remember { mutableStateOf<PlaylistMeta?>(null) }
+    var addToPlaylistTrack by remember { mutableStateOf<TrackItem?>(null) }
+
+    fun refreshPlaylists() {
+        scope.launch {
+            val all = withContext(Dispatchers.IO) { repository.getAllPlaylists() }
+            playlists = all
+            if (all.none { it.id == selectedPlaylistId }) {
+                selectedPlaylistId = JoyeeDatabaseHelper.DEFAULT_QUEUE_PLAYLIST_ID
+            }
+            if (selectedPlaylistId != JoyeeDatabaseHelper.DEFAULT_QUEUE_PLAYLIST_ID) {
+                customTracks = withContext(Dispatchers.IO) { repository.getTracks(selectedPlaylistId) }
+            }
+        }
+    }
+
+    LaunchedEffect(Unit) { refreshPlaylists() }
+    LaunchedEffect(selectedPlaylistId) {
+        if (selectedPlaylistId != JoyeeDatabaseHelper.DEFAULT_QUEUE_PLAYLIST_ID) {
+            customTracks = withContext(Dispatchers.IO) { repository.getTracks(selectedPlaylistId) }
+        }
+    }
+
+    val isDefaultQueue = selectedPlaylistId == JoyeeDatabaseHelper.DEFAULT_QUEUE_PLAYLIST_ID
+    val displayTracks = if (isDefaultQueue) activeQueue else customTracks
+    val selectedMeta = playlists.firstOrNull { it.id == selectedPlaylistId }
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        // Playlist switcher bar
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 8.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            playlists.forEach { pl ->
+                val count = if (pl.id == JoyeeDatabaseHelper.DEFAULT_QUEUE_PLAYLIST_ID) activeQueue.size else pl.trackCount
+                FilterChip(
+                    selected = pl.id == selectedPlaylistId,
+                    onClick = { selectedPlaylistId = pl.id },
+                    label = { Text("${pl.name} ($count)") }
+                )
+            }
+            FilterChip(
+                selected = false,
+                onClick = { showCreateDialog = true },
+                label = { Text("新建") },
+                leadingIcon = { Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp)) }
+            )
+        }
+
+        // Grouping & playlist action bar
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            PlaylistGroupMode.entries.forEach { mode ->
+                FilterChip(
+                    selected = groupMode == mode,
+                    onClick = { groupMode = mode },
+                    label = { Text(mode.label) }
+                )
+            }
+            Spacer(Modifier.weight(1f))
+            if (!isDefaultQueue && selectedMeta != null) {
+                if (displayTracks.isNotEmpty()) {
+                    IconButton(onClick = { onPlayTracks(displayTracks, 0) }) {
+                        Icon(Icons.Default.PlayArrow, contentDescription = "播放此列表")
+                    }
+                }
+                var plMenu by remember { mutableStateOf(false) }
+                Box {
+                    IconButton(onClick = { plMenu = true }) {
+                        Icon(Icons.Default.MoreVert, contentDescription = "列表管理")
+                    }
+                    DropdownMenu(expanded = plMenu, onDismissRequest = { plMenu = false }) {
+                        if (displayTracks.isNotEmpty()) {
+                            DropdownMenuItem(
+                                text = { Text("追加到当前播放队列") },
+                                onClick = {
+                                    plMenu = false
+                                    onAppendTracksToQueue(displayTracks)
+                                }
+                            )
+                        }
+                        DropdownMenuItem(
+                            text = { Text("重命名列表") },
+                            onClick = {
+                                plMenu = false
+                                renameTarget = selectedMeta
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("删除此列表") },
+                            onClick = {
+                                plMenu = false
+                                scope.launch {
+                                    withContext(Dispatchers.IO) { repository.deletePlaylist(selectedMeta.id) }
+                                    selectedPlaylistId = JoyeeDatabaseHelper.DEFAULT_QUEUE_PLAYLIST_ID
+                                    refreshPlaylists()
+                                }
+                            }
+                        )
+                    }
+                }
+            }
+        }
+        HorizontalDivider()
+
+        if (displayTracks.isEmpty()) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.QueueMusic,
+                        contentDescription = null,
+                        modifier = Modifier.size(48.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = if (isDefaultQueue) "播放队列为空，请在文件夹中点选歌曲" else "该播放列表暂无曲目",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        } else if (groupMode == PlaylistGroupMode.FLAT) {
+            LazyColumn(modifier = Modifier.fillMaxSize()) {
+                itemsIndexed(displayTracks, key = { idx, item -> "${selectedPlaylistId}_${idx}_${item.id}" }) { index, track ->
+                    val isCurrent = isDefaultQueue && index == currentQueueIndex
+                    TrackListItemRow(
+                        index = index,
+                        total = displayTracks.size,
+                        track = track,
+                        isCurrent = isCurrent,
+                        onClick = {
+                            if (isDefaultQueue) onJumpQueueIndex(index)
+                            else onPlayTracks(displayTracks, index)
+                        },
+                        onMoveUp = {
+                            if (index > 0) {
+                                if (isDefaultQueue) onMoveQueueItem(index, index - 1)
+                                else scope.launch {
+                                    customTracks = withContext(Dispatchers.IO) {
+                                        repository.moveTrack(selectedPlaylistId, index, index - 1)
+                                    }
+                                }
+                            }
+                        },
+                        onMoveDown = {
+                            if (index < displayTracks.lastIndex) {
+                                if (isDefaultQueue) onMoveQueueItem(index, index + 1)
+                                else scope.launch {
+                                    customTracks = withContext(Dispatchers.IO) {
+                                        repository.moveTrack(selectedPlaylistId, index, index + 1)
+                                    }
+                                }
+                            }
+                        },
+                        onAddToPlaylist = { addToPlaylistTrack = track },
+                        onLocateSource = { onLocateSource(track) },
+                        onShowProperties = { onShowProperties(track) },
+                        onRemove = {
+                            if (isDefaultQueue) onRemoveQueueIndex(index)
+                            else scope.launch {
+                                customTracks = withContext(Dispatchers.IO) {
+                                    repository.removeTrackAt(selectedPlaylistId, index)
+                                }
+                                refreshPlaylists()
+                            }
+                        }
+                    )
+                    HorizontalDivider(thickness = 0.5.dp)
+                }
+            }
+        } else {
+            val grouped = remember(displayTracks, groupMode) {
+                val map = linkedMapOf<String, MutableList<TrackItem>>()
+                for (tr in displayTracks) {
+                    val key = when (groupMode) {
+                        PlaylistGroupMode.BY_ARTIST -> tr.artist.ifBlank { "未知歌手" }
+                        PlaylistGroupMode.BY_ALBUM -> tr.album.ifBlank { "未知专辑" }
+                        PlaylistGroupMode.FLAT -> ""
+                    }
+                    map.getOrPut(key) { mutableListOf() }.add(tr)
+                }
+                map.entries.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.key })
+            }
+
+            LazyColumn(modifier = Modifier.fillMaxSize()) {
+                grouped.forEach { (groupName, groupTracks) ->
+                    val isExpanded = groupName in expandedGroups
+                    item(key = "hdr_${groupMode.name}_$groupName") {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
+                                .clickable {
+                                    expandedGroups = if (isExpanded) expandedGroups - groupName else expandedGroups + groupName
+                                }
+                                .padding(horizontal = 16.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = if (isExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                contentDescription = null
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = "$groupName (${groupTracks.size})",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.weight(1f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            IconButton(
+                                onClick = { onPlayTracks(groupTracks, 0) },
+                                modifier = Modifier.size(32.dp)
+                            ) {
+                                Icon(Icons.Default.PlayArrow, contentDescription = "播放该分组")
+                            }
+                        }
+                        HorizontalDivider(thickness = 0.5.dp)
+                    }
+                    if (isExpanded) {
+                        itemsIndexed(groupTracks, key = { idx, t -> "grp_${groupName}_${idx}_${t.id}" }) { idx, track ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { onPlayTracks(groupTracks, idx) }
+                                    .padding(start = 36.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = track.title.ifBlank { track.displayName },
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = track.displayName,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                            HorizontalDivider(thickness = 0.5.dp)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showCreateDialog) {
+        PlaylistNameDialog(
+            title = "新建播放列表",
+            initialName = "",
+            onConfirm = { name ->
+                showCreateDialog = false
+                scope.launch {
+                    val newId = withContext(Dispatchers.IO) { repository.createPlaylist(name) }
+                    if (newId > 0) selectedPlaylistId = newId
+                    refreshPlaylists()
+                }
+            },
+            onDismiss = { showCreateDialog = false }
+        )
+    }
+
+    renameTarget?.let { meta ->
+        PlaylistNameDialog(
+            title = "重命名播放列表",
+            initialName = meta.name,
+            onConfirm = { newName ->
+                renameTarget = null
+                scope.launch {
+                    withContext(Dispatchers.IO) { repository.renamePlaylist(meta.id, newName) }
+                    refreshPlaylists()
+                }
+            },
+            onDismiss = { renameTarget = null }
+        )
+    }
+
+    addToPlaylistTrack?.let { tr ->
+        val customPlaylists = playlists.filter { it.id != JoyeeDatabaseHelper.DEFAULT_QUEUE_PLAYLIST_ID }
+        AlertDialog(
+            onDismissRequest = { addToPlaylistTrack = null },
+            title = { Text("添加到播放列表") },
+            text = {
+                if (customPlaylists.isEmpty()) {
+                    Text("还没有自定义播放列表，请先点击顶部「+ 新建」。")
+                } else {
+                    Column {
+                        customPlaylists.forEach { pl ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        addToPlaylistTrack = null
+                                        scope.launch {
+                                            withContext(Dispatchers.IO) {
+                                                repository.appendTracks(pl.id, listOf(tr), deduplicate = true)
+                                            }
+                                            refreshPlaylists()
+                                        }
+                                    }
+                                    .padding(vertical = 10.dp)
+                            ) {
+                                Text("${pl.name} (${pl.trackCount})", style = MaterialTheme.typography.bodyMedium)
+                            }
+                            HorizontalDivider(thickness = 0.5.dp)
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { addToPlaylistTrack = null }) { Text("关闭") }
+            }
+        )
+    }
+}
+
+@Composable
+private fun TrackListItemRow(
+    index: Int,
+    total: Int,
+    track: TrackItem,
+    isCurrent: Boolean,
+    onClick: () -> Unit,
+    onMoveUp: () -> Unit,
+    onMoveDown: () -> Unit,
+    onAddToPlaylist: () -> Unit,
+    onLocateSource: () -> Unit,
+    onShowProperties: () -> Unit,
+    onRemove: () -> Unit
+) {
+    var menuExpanded by remember { mutableStateOf(false) }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(
+                if (isCurrent) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+                else MaterialTheme.colorScheme.surface
+            )
+            .clickable(onClick = onClick)
+            .padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = "${index + 1}",
+            style = MaterialTheme.typography.labelMedium,
+            color = if (isCurrent) MaterialTheme.colorScheme.primary
+            else MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.width(28.dp)
+        )
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = track.title.ifBlank { track.displayName },
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal,
+                color = if (isCurrent) MaterialTheme.colorScheme.primary
+                else MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            val subtitle = buildString {
+                if (track.artist.isNotBlank()) append(track.artist)
+                if (track.album.isNotBlank()) {
+                    if (isNotEmpty()) append(" · ")
+                    append(track.album)
+                }
+                if (isEmpty()) append(track.displayName)
+            }
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Box {
+            IconButton(onClick = { menuExpanded = true }) {
+                Icon(Icons.Default.MoreVert, contentDescription = "更多操作")
+            }
+            DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
+                if (index > 0) {
+                    DropdownMenuItem(
+                        text = { Text("上移") },
+                        leadingIcon = { Icon(Icons.Default.ArrowUpward, contentDescription = null) },
+                        onClick = { menuExpanded = false; onMoveUp() }
+                    )
+                }
+                if (index < total - 1) {
+                    DropdownMenuItem(
+                        text = { Text("下移") },
+                        leadingIcon = { Icon(Icons.Default.ArrowDownward, contentDescription = null) },
+                        onClick = { menuExpanded = false; onMoveDown() }
+                    )
+                }
+                DropdownMenuItem(
+                    text = { Text("添加到播放列表") },
+                    onClick = { menuExpanded = false; onAddToPlaylist() }
+                )
+                DropdownMenuItem(
+                    text = { Text("转到源文件夹") },
+                    onClick = { menuExpanded = false; onLocateSource() }
+                )
+                DropdownMenuItem(
+                    text = { Text("查看属性") },
+                    onClick = { menuExpanded = false; onShowProperties() }
+                )
+                DropdownMenuItem(
+                    text = { Text("移除") },
+                    leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null) },
+                    onClick = { menuExpanded = false; onRemove() }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlaylistNameDialog(
+    title: String,
+    initialName: String,
+    onConfirm: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var text by remember(initialName) { mutableStateOf(initialName) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            OutlinedTextField(
+                value = text,
+                onValueChange = { text = it },
+                singleLine = true,
+                label = { Text("列表名称") }
+            )
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { if (text.isNotBlank()) onConfirm(text.trim()) },
+                enabled = text.isNotBlank()
+            ) { Text("确定") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("取消") }
+        }
+    )
+}

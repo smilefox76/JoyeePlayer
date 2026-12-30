@@ -11,8 +11,98 @@ data class FavoriteFolder(
     val createdAt: Long
 )
 
+data class PlaylistMeta(
+    val id: Long,
+    val name: String,
+    val trackCount: Int
+)
+
 class PlaylistRepository(context: Context) {
     private val dbHelper = JoyeeDatabaseHelper(context.applicationContext)
+
+    fun getAllPlaylists(): List<PlaylistMeta> {
+        val db = dbHelper.readableDatabase
+        val result = mutableListOf<PlaylistMeta>()
+        val sql = """
+            SELECT p.id, p.name, COUNT(t.id) AS cnt
+            FROM playlists p
+            LEFT JOIN playlist_tracks t ON p.id = t.playlist_id
+            GROUP BY p.id
+            ORDER BY CASE WHEN p.id = 0 THEN 0 ELSE 1 END, p.created_at ASC
+        """.trimIndent()
+        db.rawQuery(sql, null).use { c ->
+            while (c.moveToNext()) {
+                result += PlaylistMeta(
+                    id = c.getLong(0),
+                    name = c.getString(1),
+                    trackCount = c.getInt(2)
+                )
+            }
+        }
+        return result
+    }
+
+    fun createPlaylist(name: String): Long {
+        val trimmed = name.trim()
+        if (trimmed.isEmpty()) return -1L
+        val db = dbHelper.writableDatabase
+        val cv = ContentValues().apply {
+            put("name", trimmed)
+            put("created_at", System.currentTimeMillis())
+        }
+        return db.insert("playlists", null, cv)
+    }
+
+    fun renamePlaylist(playlistId: Long, newName: String) {
+        if (playlistId == JoyeeDatabaseHelper.DEFAULT_QUEUE_PLAYLIST_ID) return
+        val trimmed = newName.trim()
+        if (trimmed.isEmpty()) return
+        val db = dbHelper.writableDatabase
+        val cv = ContentValues().apply { put("name", trimmed) }
+        db.update("playlists", cv, "id = ?", arrayOf(playlistId.toString()))
+    }
+
+    fun deletePlaylist(playlistId: Long) {
+        if (playlistId == JoyeeDatabaseHelper.DEFAULT_QUEUE_PLAYLIST_ID) return
+        val db = dbHelper.writableDatabase
+        db.beginTransaction()
+        try {
+            db.delete("playlist_tracks", "playlist_id = ?", arrayOf(playlistId.toString()))
+            db.delete("playlists", "id = ?", arrayOf(playlistId.toString()))
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    fun appendTracks(playlistId: Long, tracks: List<TrackItem>, deduplicate: Boolean = true): Int {
+        if (tracks.isEmpty()) return 0
+        val existing = getTracks(playlistId)
+        val existingIds = if (deduplicate) existing.mapTo(HashSet()) { it.id } else emptySet()
+        val toAdd = if (deduplicate) tracks.filter { it.id !in existingIds } else tracks
+        if (toAdd.isEmpty()) return 0
+        replaceTracks(playlistId, existing + toAdd)
+        return toAdd.size
+    }
+
+    fun removeTrackAt(playlistId: Long, index: Int): List<TrackItem> {
+        val list = getTracks(playlistId).toMutableList()
+        if (index in list.indices) {
+            list.removeAt(index)
+            replaceTracks(playlistId, list)
+        }
+        return list
+    }
+
+    fun moveTrack(playlistId: Long, fromIndex: Int, toIndex: Int): List<TrackItem> {
+        val list = getTracks(playlistId).toMutableList()
+        if (fromIndex in list.indices && toIndex in list.indices && fromIndex != toIndex) {
+            val item = list.removeAt(fromIndex)
+            list.add(toIndex, item)
+            replaceTracks(playlistId, list)
+        }
+        return list
+    }
 
     fun replaceTracks(playlistId: Long, tracks: List<TrackItem>) {
         val db = dbHelper.writableDatabase

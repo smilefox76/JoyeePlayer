@@ -39,9 +39,11 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.RepeatOne
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material.icons.filled.SortByAlpha
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material.icons.filled.TrendingFlat
@@ -87,6 +89,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.joyee.player.BuildConfig
 import com.joyee.player.data.FavoriteFolder
+import com.joyee.player.data.FolderSortOrder
 import com.joyee.player.data.PlaylistRepository
 import com.joyee.player.data.PreferencesStore
 import com.joyee.player.debug.DebugLogger
@@ -127,28 +130,37 @@ fun JoyeePlayerApp(
         mutableStateOf(initial)
     }
     var browseResult by remember {
-        mutableStateOf(FolderBrowseResult(currentDir, emptyList(), emptyList()))
+        mutableStateOf(
+            FolderBrowseResult(
+                currentDir = currentDir,
+                directories = emptyList(),
+                cueFiles = emptyList(),
+                audioTracks = emptyList()
+            )
+        )
     }
     var favoriteFolders by remember { mutableStateOf<List<FavoriteFolder>>(emptyList()) }
     var isCurrentDirFavorite by remember { mutableStateOf(false) }
+    var sortOrder by remember { mutableStateOf(preferences.folderSortOrder) }
 
     var showFavoritesDialog by remember { mutableStateOf(false) }
     var showDebugDialog by remember { mutableStateOf(false) }
     var showOverflowMenu by remember { mutableStateOf(false) }
+    var showSearchDialog by remember { mutableStateOf(false) }
     var activeCueFile by remember { mutableStateOf<File?>(null) }
     var propertyTrack by remember { mutableStateOf<TrackItem?>(null) }
 
-    fun reloadDirectory(target: File) {
+    fun reloadDirectory(target: File, order: FolderSortOrder = sortOrder) {
         currentDir = target
         preferences.lastDirPath = target.absolutePath
         scope.launch {
-            browseResult = AudioFileScanner.listDirectory(target)
+            browseResult = AudioFileScanner.listDirectory(target, order)
             isCurrentDirFavorite = withContext(Dispatchers.IO) {
                 repository.isFavoriteFolder(target.absolutePath)
             }
             DebugLogger.d(
                 "Scanner",
-                "Dir '${target.name}': ${browseResult.directories.size} dirs, ${browseResult.audioTracks.size} tracks"
+                "Dir '${target.name}' (${order.name}): ${browseResult.directories.size} dirs, ${browseResult.audioTracks.size} tracks"
             )
         }
     }
@@ -195,6 +207,10 @@ fun JoyeePlayerApp(
                     }
                 },
                 actions = {
+                    IconButton(onClick = { showSearchDialog = true }) {
+                        Icon(Icons.Default.Search, contentDescription = "本地搜索")
+                    }
+
                     IconButton(onClick = {
                         val playingFile = playbackState.currentTrack?.file
                         val parent = playingFile?.parentFile
@@ -294,12 +310,20 @@ fun JoyeePlayerApp(
                         hasStoragePermission = hasStoragePermission,
                         onRequestStoragePermission = onRequestStoragePermission,
                         browseResult = browseResult,
+                        sortOrder = sortOrder,
                         isFavorite = isCurrentDirFavorite,
                         currentPlayingPath = playbackState.currentTrack?.filePath,
                         onGoUp = {
                             currentDir.parentFile?.let { parent ->
                                 if (parent.canRead()) reloadDirectory(parent)
                             }
+                        },
+                        onCycleSortOrder = {
+                            val entries = FolderSortOrder.entries
+                            val next = entries[(sortOrder.ordinal + 1) % entries.size]
+                            sortOrder = next
+                            preferences.folderSortOrder = next
+                            reloadDirectory(currentDir, next)
                         },
                         onRefresh = { reloadDirectory(currentDir) },
                         onToggleFavorite = {
@@ -319,11 +343,23 @@ fun JoyeePlayerApp(
                         }
                     )
 
-                    1 -> QueueTab(
-                        queue = playbackState.queue,
-                        currentIndex = playbackState.currentIndex,
-                        onSelectIndex = { controllerManager.jumpToQueueIndex(it) },
-                        onRemoveIndex = { controllerManager.removeFromQueue(it) }
+                    1 -> PlaylistTab(
+                        activeQueue = playbackState.queue,
+                        currentQueueIndex = playbackState.currentIndex,
+                        repository = repository,
+                        onJumpQueueIndex = { controllerManager.jumpToQueueIndex(it) },
+                        onRemoveQueueIndex = { controllerManager.removeFromQueue(it) },
+                        onMoveQueueItem = { from, to -> controllerManager.moveQueueItem(from, to) },
+                        onPlayTracks = { tracks, idx -> controllerManager.playTracks(tracks, idx) },
+                        onAppendTracksToQueue = { tracks -> controllerManager.appendToQueue(tracks, deduplicate = true) },
+                        onLocateSource = { track ->
+                            val parent = track.file.parentFile
+                            if (parent != null && parent.exists()) {
+                                reloadDirectory(parent)
+                                scope.launch { pagerState.animateScrollToPage(0) }
+                            }
+                        },
+                        onShowProperties = { track -> propertyTrack = track }
                     )
 
                     2 -> NowPlayingTab(
@@ -365,6 +401,15 @@ fun JoyeePlayerApp(
         )
     }
 
+    if (showSearchDialog) {
+        SearchDialog(
+            searchRootDir = currentDir,
+            onPlayResults = { tracks, idx -> controllerManager.playTracks(tracks, idx) },
+            onAppendResults = { tracks -> controllerManager.appendToQueue(tracks, deduplicate = true) },
+            onDismiss = { showSearchDialog = false }
+        )
+    }
+
     propertyTrack?.let { tr ->
         TrackPropertiesDialog(
             track = tr,
@@ -378,9 +423,11 @@ private fun FolderBrowserTab(
     hasStoragePermission: Boolean,
     onRequestStoragePermission: () -> Unit,
     browseResult: FolderBrowseResult,
+    sortOrder: FolderSortOrder,
     isFavorite: Boolean,
     currentPlayingPath: String?,
     onGoUp: () -> Unit,
+    onCycleSortOrder: () -> Unit,
     onRefresh: () -> Unit,
     onToggleFavorite: () -> Unit,
     onOpenDir: (File) -> Unit,
@@ -448,6 +495,9 @@ private fun FolderBrowserTab(
                 enabled = browseResult.audioTracks.isNotEmpty()
             ) {
                 Icon(Icons.Default.PlayArrow, contentDescription = "播放当前目录全部歌曲")
+            }
+            IconButton(onClick = onCycleSortOrder) {
+                Icon(Icons.Default.SortByAlpha, contentDescription = "排序: ${sortOrder.label}")
             }
             IconButton(onClick = onToggleFavorite) {
                 Icon(
@@ -573,92 +623,6 @@ private fun FolderBrowserTab(
                     HorizontalDivider(thickness = 0.5.dp)
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun QueueTab(
-    queue: List<TrackItem>,
-    currentIndex: Int,
-    onSelectIndex: (Int) -> Unit,
-    onRemoveIndex: (Int) -> Unit
-) {
-    if (queue.isEmpty()) {
-        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.QueueMusic,
-                    contentDescription = null,
-                    modifier = Modifier.size(48.dp),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    text = "播放队列为空，请在文件夹中点选歌曲",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
-        return
-    }
-
-    LazyColumn(modifier = Modifier.fillMaxSize()) {
-        itemsIndexed(queue, key = { idx, item -> "${idx}_${item.filePath}" }) { index, track ->
-            val isCurrent = index == currentIndex
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(
-                        if (isCurrent) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
-                        else MaterialTheme.colorScheme.surface
-                    )
-                    .clickable { onSelectIndex(index) }
-                    .padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "${index + 1}",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = if (isCurrent) MaterialTheme.colorScheme.primary
-                    else MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.width(28.dp)
-                )
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = track.title.ifBlank { track.displayName },
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal,
-                        color = if (isCurrent) MaterialTheme.colorScheme.primary
-                        else MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    val subtitle = buildString {
-                        if (track.artist.isNotBlank()) append(track.artist)
-                        if (track.album.isNotBlank()) {
-                            if (isNotEmpty()) append(" · ")
-                            append(track.album)
-                        }
-                        if (isEmpty()) append(track.file.name)
-                    }
-                    Text(
-                        text = subtitle,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                IconButton(onClick = { onRemoveIndex(index) }) {
-                    Icon(
-                        imageVector = Icons.Default.Delete,
-                        contentDescription = "从队列移除",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-            HorizontalDivider(thickness = 0.5.dp)
         }
     }
 }
