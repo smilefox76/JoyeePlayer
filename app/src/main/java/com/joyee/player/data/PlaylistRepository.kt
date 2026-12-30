@@ -53,13 +53,15 @@ class PlaylistRepository(context: Context) {
         return db.insert("playlists", null, cv)
     }
 
-    fun renamePlaylist(playlistId: Long, newName: String) {
-        if (playlistId == JoyeeDatabaseHelper.DEFAULT_QUEUE_PLAYLIST_ID) return
+    fun renamePlaylist(playlistId: Long, newName: String): Boolean {
+        if (playlistId == JoyeeDatabaseHelper.DEFAULT_QUEUE_PLAYLIST_ID) return false
         val trimmed = newName.trim()
-        if (trimmed.isEmpty()) return
+        if (trimmed.isEmpty()) return false
         val db = dbHelper.writableDatabase
         val cv = ContentValues().apply { put("name", trimmed) }
-        db.update("playlists", cv, "id = ?", arrayOf(playlistId.toString()))
+        return runCatching {
+            db.update("playlists", cv, "id = ?", arrayOf(playlistId.toString())) > 0
+        }.getOrDefault(false)
     }
 
     fun deletePlaylist(playlistId: Long) {

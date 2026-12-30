@@ -144,17 +144,33 @@ class FfmpegAudioExtractor(
         PlaybackStateHolder.update { st ->
             val updatedQueue = st.queue.map { item ->
                 if (item.filePath == filePath) {
-                    item.copy(
-                        title = info.title.ifBlank { item.title },
-                        artist = info.artist.ifBlank { item.artist },
-                        album = info.album.ifBlank { item.album },
-                        durationMs = if (info.durationUs > 0) info.durationUs / 1000 else item.durationMs,
-                        codecName = info.codecName,
-                        sampleRate = info.sampleRate,
-                        channels = info.channels,
-                        bitsPerSample = info.bitsPerSample,
-                        bitRate = info.bitRate
-                    )
+                    if (item.isCueTrack) {
+                        val cueDurationMs = if (item.endMs == C.TIME_END_OF_SOURCE && info.durationUs > 0) {
+                            (info.durationUs / 1000L - item.startMs).coerceAtLeast(0L)
+                        } else {
+                            item.durationMs
+                        }
+                        item.copy(
+                            durationMs = cueDurationMs,
+                            codecName = info.codecName,
+                            sampleRate = info.sampleRate,
+                            channels = info.channels,
+                            bitsPerSample = info.bitsPerSample,
+                            bitRate = info.bitRate
+                        )
+                    } else {
+                        item.copy(
+                            title = info.title.ifBlank { item.title },
+                            artist = info.artist.ifBlank { item.artist },
+                            album = info.album.ifBlank { item.album },
+                            durationMs = if (info.durationUs > 0) info.durationUs / 1000 else item.durationMs,
+                            codecName = info.codecName,
+                            sampleRate = info.sampleRate,
+                            channels = info.channels,
+                            bitsPerSample = info.bitsPerSample,
+                            bitRate = info.bitRate
+                        )
+                    }
                 } else {
                     item
                 }

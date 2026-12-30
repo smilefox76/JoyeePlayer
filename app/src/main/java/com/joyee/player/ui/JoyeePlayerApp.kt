@@ -117,13 +117,12 @@ fun JoyeePlayerApp(
     hasStoragePermission: Boolean,
     onRequestStoragePermission: () -> Unit,
     controllerManager: PlayerControllerManager,
-    sleepTimerManager: SleepTimerManager,
     repository: PlaylistRepository,
     preferences: PreferencesStore,
     onExitApp: () -> Unit
 ) {
     val playbackState by PlaybackStateHolder.state.collectAsState()
-    val sleepTimerState by sleepTimerManager.state.collectAsState()
+    val sleepTimerState by SleepTimerManager.state.collectAsState()
     val scope = rememberCoroutineScope()
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { 3 })
 
@@ -430,7 +429,6 @@ fun JoyeePlayerApp(
 
     if (showSleepTimerDialog) {
         SleepTimerDialog(
-            timerManager = sleepTimerManager,
             onDismiss = { showSleepTimerDialog = false }
         )
     }

@@ -31,17 +31,30 @@ data class SleepTimerState(
     val waitingForScreenOff: Boolean = false
 )
 
-class SleepTimerManager(
-    context: Context,
-    private val onTimerExpired: () -> Unit
-) {
-    private val appContext = context.applicationContext
+object SleepTimerManager {
+    private var appContext: Context? = null
+    private var pauseAction: (() -> Unit)? = null
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var countdownJob: Job? = null
     private var screenReceiverRegistered = false
 
     private val _state = MutableStateFlow(SleepTimerState())
     val state: StateFlow<SleepTimerState> = _state.asStateFlow()
+
+    fun attachService(context: Context, onTimerExpired: () -> Unit) {
+        appContext = context.applicationContext
+        pauseAction = onTimerExpired
+    }
+
+    fun detachService() {
+        cancel()
+        pauseAction = null
+        val ctx = appContext
+        if (screenReceiverRegistered && ctx != null) {
+            runCatching { ctx.unregisterReceiver(screenReceiver) }
+            screenReceiverRegistered = false
+        }
+    }
 
     private val screenReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -64,7 +77,10 @@ class SleepTimerManager(
         }
     }
 
-    fun start(minutes: Int, mode: SleepTimerMode) {
+    fun start(context: Context, minutes: Int, mode: SleepTimerMode) {
+        if (appContext == null) {
+            appContext = context.applicationContext
+        }
         val safeMinutes = minutes.coerceIn(1, 600)
         cancel()
         registerScreenReceiverIfNeeded()
@@ -92,15 +108,6 @@ class SleepTimerManager(
         _state.value = SleepTimerState()
     }
 
-    fun release() {
-        cancel()
-        if (screenReceiverRegistered) {
-            runCatching { appContext.unregisterReceiver(screenReceiver) }
-            screenReceiverRegistered = false
-        }
-        scope.cancel()
-    }
-
     private fun startCountdown(totalSeconds: Long, mode: SleepTimerMode, configuredMinutes: Int) {
         countdownJob?.cancel()
         _state.value = SleepTimerState(
@@ -120,22 +127,23 @@ class SleepTimerManager(
             if (isActive && left <= 0L) {
                 DebugLogger.i("SleepTimer", "Timer expired -> pausing playback")
                 _state.value = SleepTimerState()
-                onTimerExpired()
+                pauseAction?.invoke()
             }
         }
     }
 
     private fun registerScreenReceiverIfNeeded() {
+        val ctx = appContext ?: return
         if (screenReceiverRegistered) return
         val filter = IntentFilter().apply {
             addAction(Intent.ACTION_SCREEN_OFF)
             addAction(Intent.ACTION_SCREEN_ON)
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            appContext.registerReceiver(screenReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+            ctx.registerReceiver(screenReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
         } else {
             @Suppress("DEPRECATION")
-            appContext.registerReceiver(screenReceiver, filter)
+            ctx.registerReceiver(screenReceiver, filter)
         }
         screenReceiverRegistered = true
     }

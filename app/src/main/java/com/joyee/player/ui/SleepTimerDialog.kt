@@ -20,6 +20,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -30,10 +31,10 @@ import java.util.Locale
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SleepTimerDialog(
-    timerManager: SleepTimerManager,
     onDismiss: () -> Unit
 ) {
-    val state by timerManager.state.collectAsState()
+    val context = LocalContext.current
+    val state by SleepTimerManager.state.collectAsState()
     var selectedMode by remember { mutableStateOf(state.mode) }
     var customMinutesText by remember { mutableStateOf("45") }
     val presets = listOf(15, 30, 60, 90, 120)
@@ -77,7 +78,7 @@ fun SleepTimerDialog(
                         FilterChip(
                             selected = false,
                             onClick = {
-                                timerManager.start(min, selectedMode)
+                                SleepTimerManager.start(context, min, selectedMode)
                                 onDismiss()
                             },
                             label = { Text("${min} 分钟") }
@@ -100,7 +101,7 @@ fun SleepTimerDialog(
                 onClick = {
                     val mins = customMinutesText.toIntOrNull()
                     if (mins != null && mins > 0) {
-                        timerManager.start(mins, selectedMode)
+                        SleepTimerManager.start(context, mins, selectedMode)
                         onDismiss()
                     }
                 }
@@ -112,7 +113,7 @@ fun SleepTimerDialog(
             Row {
                 if (state.active) {
                     TextButton(onClick = {
-                        timerManager.cancel()
+                        SleepTimerManager.cancel()
                         onDismiss()
                     }) { Text("取消定时") }
                 }

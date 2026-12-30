@@ -30,7 +30,6 @@ class MainActivity : ComponentActivity() {
     private lateinit var repository: PlaylistRepository
     private lateinit var preferences: PreferencesStore
     private lateinit var controllerManager: PlayerControllerManager
-    private lateinit var sleepTimerManager: SleepTimerManager
     private val hasStoragePermissionState = mutableStateOf(false)
 
     private val legacyPermissionsLauncher = registerForActivityResult(
@@ -51,9 +50,6 @@ class MainActivity : ComponentActivity() {
         preferences = PreferencesStore(applicationContext)
         controllerManager = PlayerControllerManager(applicationContext, repository, preferences)
         controllerManager.connect()
-        sleepTimerManager = SleepTimerManager(applicationContext) {
-            controllerManager.pause()
-        }
 
         refreshPermissions()
         requestNotificationPermissionIfNeeded()
@@ -65,11 +61,10 @@ class MainActivity : ComponentActivity() {
                     hasStoragePermission = hasStoragePermissionState.value,
                     onRequestStoragePermission = { requestStoragePermission() },
                     controllerManager = controllerManager,
-                    sleepTimerManager = sleepTimerManager,
                     repository = repository,
                     preferences = preferences,
                     onExitApp = {
-                        sleepTimerManager.cancel()
+                        SleepTimerManager.cancel()
                         controllerManager.exitPlayback()
                         finish()
                     }
@@ -84,7 +79,6 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
-        sleepTimerManager.release()
         controllerManager.release()
         super.onDestroy()
     }

@@ -150,6 +150,9 @@ class JoyeePlaybackService : MediaSessionService() {
         }
 
         player = exoPlayer
+        SleepTimerManager.attachService(this) {
+            exoPlayer.pause()
+        }
         mediaSession = MediaSession.Builder(this, exoPlayer)
             .setSessionActivity(openAppIntent)
             .setCallback(sessionCallback)
@@ -169,6 +172,7 @@ class JoyeePlaybackService : MediaSessionService() {
 
     override fun onDestroy() {
         DebugLogger.i("Service", "JoyeePlaybackService onDestroy")
+        SleepTimerManager.detachService()
         audioEffectController.release()
         mediaSession?.run {
             player.release()
