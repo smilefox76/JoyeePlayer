@@ -1,22 +1,19 @@
 # JoyeePlayer
 
-纯离线、小巧、文件夹优先的 Android 无损音乐播放器（支持 APE / FLAC / WAV / AIFF / ALAC / WV / TTA / DSF / DFF 等格式，绝不申请联网权限）。
+纯离线、小巧、文件夹优先的 Android 无损音乐播放器（支持 APE / FLAC / WAV / AIFF / ALAC / WV / TTA / DSF / DFF / DTS / MPC / WMA / MP3 / M4A / OGG / OPUS 等格式，严格不申请联网权限）。
 
-## 当前进度：Phase 0（脚手架与云端构建闭环）
+## 当前版本：v1.5.1
 
-- [x] Kotlin + Jetpack Compose + Media3 工程骨架（`minSdk = 26`, `targetSdk = 35`）
-- [x] 严格无 `INTERNET` 权限（CI 自动用 `aapt2` 校验）
-- [x] 精简纯音频 FFmpeg 7.1 交叉编译脚本（`arm64-v8a`，支持 Android 15 16KB 页对齐）
-- [x] JNI 桥接与真机自检页（验证 `libjoyee_audio.so` 及 APE/FLAC/WV/DSD 解码器就绪）
-- [x] GitHub Actions 自动缓存 FFmpeg 并构建 Debug APK
+- **核心播放**：精简纯音频 FFmpeg 7.1 原生解码（`arm64-v8a`，Android 15 16KB 页对齐）+ AndroidX Media3 后台服务，支持断点续播、蓝牙线控与通知栏/锁屏封面显示。
+- **浏览与管理**：文件夹优先浏览、封面缩略图、排序切换、收藏目录、递归搜索、多播放列表管理、按歌手/专辑分组视图（SQLite WAL 元数据缓存自动补齐）。
+- **无损进阶**：多编码 CUE 整轨解析与精确分轨播放、音轨技术属性查看、外挂 `.lrc` 与音频内嵌歌词（含纯文本兜底）、立即/息屏后双模式睡眠定时。
+- **隐私保障**：严格零 `INTERNET` 权限，CI 构建自动通过 `aapt2` 校验。
 
-## 云端构建与安装测试
+## 云端构建
 
-1. 将本仓库推送到你的 GitHub 私有仓库 `JoyeePlayer` 的 `main` 分支。
-2. 打开 GitHub 仓库的 **Actions** 页面，等待 `Build JoyeePlayer APK` 完成（首次因需编译 FFmpeg 约耗时 4~6 分钟；后续命中缓存约 1~2 分钟）。
-3. 在构建结果的 **Artifacts** 中下载 `JoyeePlayer-debug-apk`，解压出 `app-debug.apk` 安装到手机即可验证 Phase 0 自检项。
+1. 推送代码至 GitHub 仓库的 `main` 分支，自动触发 `.github/workflows/build-apk.yml`。
+2. 在 **Actions → Artifacts** 中下载 `JoyeePlayer-release-apk`（或 `JoyeePlayer-debug-apk`）安装测试。
 
-## 规划文档
+## 设计文档
 
-- `docs/offline-lossless-player-plan.md`：技术架构与分阶段 Roadmap
-- `docs/offline-lossless-player-features.md`：原版界面解析、功能清单与 v1.0 预留接口
+- `docs/ARCHITECTURE.md`：软件总体架构、核心模块设计与数据流说明
