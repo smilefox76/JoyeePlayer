@@ -28,35 +28,35 @@ object DebugLogger {
     val logs: StateFlow<List<DebugLogEntry>> = _logs.asStateFlow()
 
     val isEnabled: Boolean
-        get() = BuildConfig.DEBUG
+        get() = BuildConfig.ENABLE_DEBUG_CONSOLE
 
     fun d(tag: String, message: String) {
-        if (!BuildConfig.DEBUG) return
+        if (!BuildConfig.ENABLE_DEBUG_CONSOLE) return
         Log.d("Joyee/$tag", message)
         append("D", tag, message)
     }
 
     fun i(tag: String, message: String) {
-        if (!BuildConfig.DEBUG) return
+        if (!BuildConfig.ENABLE_DEBUG_CONSOLE) return
         Log.i("Joyee/$tag", message)
         append("I", tag, message)
     }
 
     fun w(tag: String, message: String) {
-        if (!BuildConfig.DEBUG) return
+        if (!BuildConfig.ENABLE_DEBUG_CONSOLE) return
         Log.w("Joyee/$tag", message)
         append("W", tag, message)
     }
 
     fun e(tag: String, message: String, tr: Throwable? = null) {
-        if (!BuildConfig.DEBUG) return
+        if (!BuildConfig.ENABLE_DEBUG_CONSOLE) return
         val full = if (tr != null) "$message (${tr.javaClass.simpleName}: ${tr.message})" else message
         Log.e("Joyee/$tag", full, tr)
         append("E", tag, full)
     }
 
     fun clear() {
-        if (!BuildConfig.DEBUG) return
+        if (!BuildConfig.ENABLE_DEBUG_CONSOLE) return
         synchronized(lock) {
             buffer.clear()
             _logs.value = emptyList()

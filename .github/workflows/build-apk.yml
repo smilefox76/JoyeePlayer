@@ -52,26 +52,36 @@ jobs:
         with:
           gradle-version: "8.11.1"
 
-      - name: Assemble Debug APK
-        run: gradle assembleDebug --no-daemon --stacktrace
+      - name: Assemble Debug and Release APKs
+        run: gradle assembleDebug assembleRelease --no-daemon --stacktrace
 
-      - name: Verify APK has no INTERNET permission
+      - name: Verify APKs have no INTERNET permission
         run: |
-          APK_PATH="app/build/outputs/apk/debug/app-debug.apk"
           SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
           AAPT2="$SDK_ROOT/build-tools/35.0.0/aapt2"
-          echo "=== Declared permissions in APK ==="
-          "$AAPT2" dump permissions "$APK_PATH"
-          if "$AAPT2" dump permissions "$APK_PATH" | grep -q "android.permission.INTERNET"; then
-            echo "ERROR: android.permission.INTERNET was unexpectedly found in APK!" >&2
-            exit 1
-          fi
-          echo "OK: Verified zero INTERNET permission."
-          ls -lh "$APK_PATH"
+          for APK_PATH in \
+            "app/build/outputs/apk/debug/app-debug.apk" \
+            "app/build/outputs/apk/release/app-release.apk"; do
+            echo "=== Declared permissions in $APK_PATH ==="
+            "$AAPT2" dump permissions "$APK_PATH"
+            if "$AAPT2" dump permissions "$APK_PATH" | grep -q "android.permission.INTERNET"; then
+              echo "ERROR: android.permission.INTERNET was unexpectedly found in $APK_PATH!" >&2
+              exit 1
+            fi
+            echo "OK: Verified zero INTERNET permission in $APK_PATH."
+            ls -lh "$APK_PATH"
+          done
 
       - name: Upload JoyeePlayer Debug APK
         uses: actions/upload-artifact@v4
         with:
           name: JoyeePlayer-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+
+      - name: Upload JoyeePlayer Release APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: JoyeePlayer-release-apk
+          path: app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error

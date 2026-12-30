@@ -28,7 +28,15 @@ android {
     }
 
     buildTypes {
+        debug {
+            buildConfigField("boolean", "ENABLE_DEBUG_CONSOLE", "true")
+        }
         release {
+            // Temporary debug signing so Release APK can be installed directly for testing.
+            // Replace with a dedicated release keystore before final distribution.
+            signingConfig = signingConfigs.getByName("debug")
+            // Set to false for final release to strip DebugConsoleDialog and DebugLogger.
+            buildConfigField("boolean", "ENABLE_DEBUG_CONSOLE", "true")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(

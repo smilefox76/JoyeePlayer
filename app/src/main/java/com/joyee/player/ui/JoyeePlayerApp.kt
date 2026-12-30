@@ -238,7 +238,7 @@ fun JoyeePlayerApp(
                         )
                     }
 
-                    if (BuildConfig.DEBUG) {
+                    if (BuildConfig.ENABLE_DEBUG_CONSOLE) {
                         IconButton(onClick = { showDebugDialog = true }) {
                             Icon(Icons.Default.BugReport, contentDescription = "打开 Debug 日志")
                         }
@@ -406,7 +406,7 @@ fun JoyeePlayerApp(
         )
     }
 
-    if (BuildConfig.DEBUG && showDebugDialog) {
+    if (BuildConfig.ENABLE_DEBUG_CONSOLE && showDebugDialog) {
         DebugConsoleDialog(onDismiss = { showDebugDialog = false })
     }
 
@@ -890,7 +890,7 @@ private fun PersistentPlayerBottomBar(
 ) {
     val positionMs by PlaybackStateHolder.positionMs.collectAsState()
     val debugLogs by DebugLogger.logs.collectAsState()
-    val latestDebugLine = if (BuildConfig.DEBUG) debugLogs.lastOrNull()?.formatLine() else null
+    val latestDebugLine = if (BuildConfig.ENABLE_DEBUG_CONSOLE) debugLogs.lastOrNull()?.formatLine() else null
 
     var dragging by remember { mutableStateOf(false) }
     var dragPosMs by remember { mutableFloatStateOf(0f) }
