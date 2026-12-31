@@ -59,10 +59,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.joyee.player.R
 import com.joyee.player.data.FolderSortOrder
 import com.joyee.player.data.PlaylistRepository
 import com.joyee.player.model.TrackItem
@@ -299,7 +301,10 @@ fun FolderBrowserTab(
                     Icon(Icons.Default.Checklist, contentDescription = "多选歌曲")
                 }
                 IconButton(onClick = onCycleSortOrder) {
-                    Icon(Icons.Default.SortByAlpha, contentDescription = "排序: ${sortOrder.label}")
+                    Icon(
+                        Icons.Default.SortByAlpha,
+                        contentDescription = stringResource(R.string.sort_by, stringResource(sortOrder.labelRes))
+                    )
                 }
                 IconButton(onClick = onToggleFavorite) {
                     Icon(

@@ -62,6 +62,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -69,16 +70,18 @@ import androidx.compose.ui.unit.dp
 import com.joyee.player.data.JoyeeDatabaseHelper
 import com.joyee.player.data.PlaylistMeta
 import com.joyee.player.data.PlaylistRepository
+import androidx.annotation.StringRes
+import com.joyee.player.R
 import com.joyee.player.model.TrackItem
 import com.joyee.player.storage.AudioFileScanner
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private enum class PlaylistGroupMode(val label: String) {
-    FLAT("全部"),
-    BY_ARTIST("按歌手"),
-    BY_ALBUM("按专辑")
+private enum class PlaylistGroupMode(@StringRes val labelRes: Int) {
+    FLAT(R.string.group_all),
+    BY_ARTIST(R.string.group_artist),
+    BY_ALBUM(R.string.group_album)
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -306,7 +309,7 @@ fun PlaylistTab(
                     FilterChip(
                         selected = groupMode == mode,
                         onClick = { groupMode = mode },
-                        label = { Text(mode.label) }
+                        label = { Text(stringResource(mode.labelRes)) }
                     )
                 }
             }

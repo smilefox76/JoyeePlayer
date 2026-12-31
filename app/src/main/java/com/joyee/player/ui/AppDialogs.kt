@@ -45,6 +45,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.joyee.player.BuildConfig
+import androidx.compose.ui.res.stringResource
+import com.joyee.player.R
 import com.joyee.player.data.FavoriteFolder
 import com.joyee.player.data.FontScaleOption
 import com.joyee.player.data.JoyeeDatabaseHelper
@@ -128,7 +130,7 @@ fun FontScaleDialog(
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = "${option.label}（${option.scale}x）",
+                            text = "${stringResource(option.labelRes)}（${option.scale}x）",
                             style = MaterialTheme.typography.bodyLarge
                         )
                     }

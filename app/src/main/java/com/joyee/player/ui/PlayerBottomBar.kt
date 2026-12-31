@@ -47,10 +47,12 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.joyee.player.R
 import com.joyee.player.player.PlayMode
 import com.joyee.player.player.PlaybackStateHolder
 import com.joyee.player.player.PlaybackUiState
@@ -188,7 +190,7 @@ fun PersistentPlayerBottomBar(
                         PlayMode.REPEAT_ONE -> Icons.Default.RepeatOne
                         PlayMode.SHUFFLE -> Icons.Default.Shuffle
                     }
-                    Icon(icon, contentDescription = state.playMode.label)
+                    Icon(icon, contentDescription = stringResource(state.playMode.labelRes))
                 }
 
                 IconButton(onClick = onPrevious) {

@@ -1,3 +1,115 @@
 <resources>
     <string name="app_name">JoyeePlayer</string>
+
+    <string name="language">Language</string>
+    <string name="language_system">System default</string>
+    <string name="language_english">English</string>
+    <string name="language_chinese">Chinese</string>
+    <string name="close">Close</string>
+    <string name="cancel">Cancel</string>
+    <string name="confirm">OK</string>
+    <string name="remove">Remove</string>
+    <string name="create">Create</string>
+    <string name="properties">Properties</string>
+    <string name="select_all">Select all</string>
+    <string name="clear_selection">Clear selection</string>
+
+    <string name="tab_folders">Folders</string>
+    <string name="tab_play_queue">Play Queue (%1$d)</string>
+    <string name="tab_now_playing">Now Playing</string>
+    <string name="search_local">Search locally</string>
+    <string name="sleep_timer">Sleep timer</string>
+    <string name="sleep_timer_active">Sleep timer active</string>
+    <string name="sleep_timer_screen_off">Screen off</string>
+    <string name="open_debug_console">Open Debug console</string>
+    <string name="more">More</string>
+    <string name="go_to_current_track">Go to current track</string>
+    <string name="refresh_current_directory">Refresh current directory</string>
+    <string name="font_size">Font size (%1$s)</string>
+    <string name="help">Help</string>
+    <string name="exit_app">Exit app completely</string>
+
+    <string name="favorite_folders">Favorite folders</string>
+    <string name="no_favorite_folders">No favorite folders. Tap the star in the folder page to add one.</string>
+    <string name="remove_favorite">Remove favorite</string>
+    <string name="font_size_title">Font size</string>
+
+    <string name="storage_permission_title">Local storage access required</string>
+    <string name="storage_permission_body">Grant "All files access" to browse and play lossless audio from any folder. The app is fully offline and has no internet permission.</string>
+    <string name="grant_permission">Grant access</string>
+    <string name="selection_exit">Exit multi-select</string>
+    <string name="selection_count">Selected %1$d / %2$d</string>
+    <string name="selection_recursive_scanning">Scanning subdirectories recursively…</string>
+    <string name="selection_recursive">Recursive · %1$d tracks</string>
+    <string name="selection_recursive_capped">limit reached</string>
+    <string name="selection_skipped_small">skipped %1$d small files</string>
+    <string name="selection_summary">%1$d folders · %2$d tracks</string>
+    <string name="back_to_parent">Go to parent folder</string>
+    <string name="exit_recursive">Exit recursive view</string>
+    <string name="recursive_all_music">Recursively expand all music in subdirectories</string>
+    <string name="multiselect_tracks">Multi-select tracks</string>
+    <string name="sort_by">Sort: %1$s</string>
+    <string name="favorite_current_directory">Favorite current directory</string>
+
+    <string name="add_to_playlist">Add to playlist</string>
+    <string name="selected_tracks">%1$d tracks selected</string>
+    <string name="current_play_queue">Current play queue</string>
+    <string name="new_playlist_name">New playlist name</string>
+    <string name="new_playlist">New</string>
+    <string name="new_playlist_and_add">Create new playlist and add</string>
+    <string name="track_count">%1$d tracks</string>
+    <string name="play_track">Play track</string>
+    <string name="playlist_name">Playlist name</string>
+    <string name="rename_playlist">Rename playlist</string>
+    <string name="delete_playlist">Delete playlist</string>
+    <string name="playlist_management">Playlist management</string>
+    <string name="move_up">Move up</string>
+    <string name="move_down">Move down</string>
+    <string name="go_to_source_folder">Go to source folder</string>
+    <string name="more_actions">More actions</string>
+
+    <string name="now_playing_album_cover">Album cover (tap to view track properties)</string>
+    <string name="previous_track">Previous track</string>
+    <string name="next_track">Next track</string>
+    <string name="play">Play</string>
+    <string name="pause">Pause</string>
+    <string name="favorites">Favorites</string>
+
+    <string name="sleep_timer_title">Sleep timer</string>
+    <string name="sleep_timer_remaining">%1$d minutes</string>
+    <string name="sleep_timer_custom">Custom minutes (1–600)</string>
+    <string name="sleep_timer_start_custom">Start custom timer</string>
+    <string name="sleep_timer_cancel">Cancel timer</string>
+    <string name="sleep_timer_disabled">Disabled</string>
+    <string name="sleep_timer_immediate">Count down immediately</string>
+    <string name="sleep_timer_screen_off_option">After screen turns off</string>
+
+    <string name="cue_parse_loading">Parsing CUE tracks…</string>
+    <string name="cue_play_full">Play full file</string>
+    <string name="track_properties">Track properties</string>
+    <string name="track_properties_loading">Reading audio parameters with FFmpeg…</string>
+    <string name="copy">Copy</string>
+    <string name="clear">Clear</string>
+    <string name="logs_copied">All logs copied</string>
+
+    <string name="local_search_title">Local search (%1$s)</string>
+    <string name="search_hint">Enter a title or filename</string>
+    <string name="search_scanning">Scanning subdirectories…</string>
+    <string name="search_no_results">No matching audio files found</string>
+    <string name="append_all_to_queue">Append all to queue</string>
+
+    <string name="sort_name_asc">Name A to Z</string>
+    <string name="sort_name_desc">Name Z to A</string>
+    <string name="sort_modified_desc">Modified newest first</string>
+    <string name="font_small">Small</string>
+    <string name="font_standard">Standard</string>
+    <string name="font_large">Large</string>
+    <string name="font_extra_large">Extra large</string>
+    <string name="play_mode_normal">Normal</string>
+    <string name="play_mode_loop_all">Loop all</string>
+    <string name="play_mode_repeat_one">Repeat one</string>
+    <string name="play_mode_shuffle">Shuffle</string>
+    <string name="group_all">All</string>
+    <string name="group_artist">By artist</string>
+    <string name="group_album">By album</string>
 </resources>

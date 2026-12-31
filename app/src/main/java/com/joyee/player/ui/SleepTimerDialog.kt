@@ -21,9 +21,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.joyee.player.R
 import com.joyee.player.player.SleepTimerManager
 import com.joyee.player.player.SleepTimerMode
 import java.util.Locale
@@ -68,7 +70,7 @@ fun SleepTimerDialog(
                         FilterChip(
                             selected = selectedMode == mode,
                             onClick = { selectedMode = mode },
-                            label = { Text(mode.label) }
+                            label = { Text(stringResource(mode.labelRes)) }
                         )
                     }
                 }
