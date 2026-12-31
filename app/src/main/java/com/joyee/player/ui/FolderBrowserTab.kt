@@ -31,7 +31,6 @@ import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PlaylistAdd
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SortByAlpha
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
@@ -47,9 +46,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -77,19 +76,21 @@ fun FolderBrowserTab(
     isFavorite: Boolean,
     currentPlayingPath: String?,
     repository: PlaylistRepository,
-    locateRequestNonce: Int = 0,
+    locateRequestNonce: Int,
+    lastHandledLocateNonce: Int,
+    onLocateHandled: (Int) -> Unit,
+    onSelectionModeChange: (Boolean) -> Unit,
     onGoUp: () -> Unit,
     onCycleSortOrder: () -> Unit,
-    onRefresh: () -> Unit,
     onToggleFavorite: () -> Unit,
     onOpenDir: (File) -> Unit,
     onOpenCue: (File) -> Unit,
     onPlayTrack: (List<TrackItem>, Int) -> Unit,
-    onAppendToQueue: (List<TrackItem>) -> Unit
+    onAppendToQueue: (List<TrackItem>) -> Int,
+    onShowProperties: (TrackItem) -> Unit
 ) {
     val context = LocalContext.current
     val listState = rememberLazyListState()
-    var lastHandledLocateNonce by remember { mutableIntStateOf(0) }
 
     var selectionMode by remember { mutableStateOf(false) }
     var selectedPaths by remember { mutableStateOf<Set<String>>(emptySet()) }
@@ -104,7 +105,7 @@ fun FolderBrowserTab(
         if (locateRequestNonce <= lastHandledLocateNonce || currentPlayingPath == null) return@LaunchedEffect
         val audioIndex = browseResult.audioTracks.indexOfFirst { it.filePath == currentPlayingPath }
         if (audioIndex >= 0) {
-            lastHandledLocateNonce = locateRequestNonce
+            onLocateHandled(locateRequestNonce)
             val targetItemIndex = browseResult.directories.size + browseResult.cueFiles.size + audioIndex
             val layoutInfo = listState.layoutInfo
             val viewportHeight = layoutInfo.viewportEndOffset - layoutInfo.viewportStartOffset
@@ -112,6 +113,11 @@ fun FolderBrowserTab(
             val centerOffset = -((viewportHeight - itemHeight) / 2).coerceAtLeast(0)
             listState.animateScrollToItem(targetItemIndex, scrollOffset = centerOffset)
         }
+    }
+
+    DisposableEffect(selectionMode) {
+        onSelectionModeChange(selectionMode)
+        onDispose { onSelectionModeChange(false) }
     }
 
     BackHandler(enabled = selectionMode) {
@@ -182,8 +188,15 @@ fun FolderBrowserTab(
                     text = "已选 ${selectedTracks.size} / ${browseResult.audioTracks.size} 首",
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
+                if (selectedTracks.size == 1) {
+                    TextButton(onClick = { onShowProperties(selectedTracks.first()) }) {
+                        Text("属性")
+                    }
+                }
                 TextButton(
                     onClick = {
                         selectedPaths = if (allSelected) {
@@ -210,6 +223,8 @@ fun FolderBrowserTab(
                     text = "${browseResult.directories.size} 个文件夹 · ${browseResult.audioTracks.size} 首歌曲",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
                 IconButton(
@@ -240,9 +255,6 @@ fun FolderBrowserTab(
                         contentDescription = "收藏当前目录",
                         tint = if (isFavorite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                }
-                IconButton(onClick = onRefresh) {
-                    Icon(Icons.Default.Refresh, contentDescription = "刷新")
                 }
             }
         }
@@ -436,10 +448,16 @@ fun FolderBrowserTab(
                     }
                     TextButton(
                         onClick = {
-                            onAppendToQueue(selectedTracks)
-                            Toast.makeText(context, "已添加 ${selectedTracks.size} 首到播放队列", Toast.LENGTH_SHORT).show()
-                            selectionMode = false
-                            selectedPaths = emptySet()
+                            val added = onAppendToQueue(selectedTracks)
+                            Toast.makeText(
+                                context,
+                                queueAppendMessage(added, selectedTracks.size),
+                                Toast.LENGTH_SHORT
+                            ).show()
+                            if (added >= 0) {
+                                selectionMode = false
+                                selectedPaths = emptySet()
+                            }
                         },
                         enabled = hasSelection
                     ) {

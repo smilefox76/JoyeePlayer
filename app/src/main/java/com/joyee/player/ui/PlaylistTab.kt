@@ -50,6 +50,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -82,14 +83,17 @@ private enum class PlaylistGroupMode(val label: String) {
 fun PlaylistTab(
     activeQueue: List<TrackItem>,
     currentQueueIndex: Int,
-    locateRequestNonce: Int = 0,
+    locateRequestNonce: Int,
+    lastHandledLocateNonce: Int,
+    onLocateHandled: (Int) -> Unit,
+    onSelectionModeChange: (Boolean) -> Unit,
     repository: PlaylistRepository,
     onJumpQueueIndex: (Int) -> Unit,
     onRemoveQueueIndex: (Int) -> Unit,
     onRemoveQueueIndices: (Set<Int>) -> Unit,
     onMoveQueueItem: (Int, Int) -> Unit,
     onPlayTracks: (List<TrackItem>, Int) -> Unit,
-    onAppendTracksToQueue: (List<TrackItem>) -> Unit,
+    onAppendTracksToQueue: (List<TrackItem>) -> Int,
     onLocateSource: (TrackItem) -> Unit,
     onShowProperties: (TrackItem) -> Unit
 ) {
@@ -105,10 +109,16 @@ fun PlaylistTab(
     var selectionMode by remember { mutableStateOf(false) }
     var selectedIndices by remember { mutableStateOf<Set<Int>>(emptySet()) }
     var showBatchPlaylistDialog by remember { mutableStateOf(false) }
+    var showBatchRemoveConfirm by remember { mutableStateOf(false) }
 
-    LaunchedEffect(selectedPlaylistId, groupMode) {
+    LaunchedEffect(selectedPlaylistId) {
         selectionMode = false
         selectedIndices = emptySet()
+    }
+
+    DisposableEffect(selectionMode) {
+        onSelectionModeChange(selectionMode)
+        onDispose { onSelectionModeChange(false) }
     }
 
     BackHandler(enabled = selectionMode) {
@@ -117,7 +127,8 @@ fun PlaylistTab(
     }
 
     LaunchedEffect(locateRequestNonce) {
-        if (locateRequestNonce <= 0) return@LaunchedEffect
+        if (locateRequestNonce <= lastHandledLocateNonce) return@LaunchedEffect
+        onLocateHandled(locateRequestNonce)
         selectedPlaylistId = JoyeeDatabaseHelper.DEFAULT_QUEUE_PLAYLIST_ID
         groupMode = PlaylistGroupMode.FLAT
         if (currentQueueIndex in activeQueue.indices) {
@@ -187,6 +198,35 @@ fun PlaylistTab(
     val displayTracks = if (isDefaultQueue) activeQueue else customTracks
     val selectedMeta = playlists.firstOrNull { it.id == selectedPlaylistId }
 
+    // Selection is index-based, so it is only valid while the track order stays the same.
+    val displayTrackIds = remember(displayTracks) { displayTracks.map { it.id } }
+    LaunchedEffect(displayTrackIds) {
+        selectedIndices = emptySet()
+        showBatchPlaylistDialog = false
+        showBatchRemoveConfirm = false
+        if (displayTrackIds.isEmpty()) selectionMode = false
+    }
+
+    fun removeSelected(indices: Set<Int>) {
+        val count = indices.size
+        selectionMode = false
+        selectedIndices = emptySet()
+        if (isDefaultQueue) {
+            onRemoveQueueIndices(indices)
+            Toast.makeText(context, "已从播放队列移除 $count 首", Toast.LENGTH_SHORT).show()
+        } else {
+            val playlistId = selectedPlaylistId
+            scope.launch {
+                val remaining = withContext(Dispatchers.IO) {
+                    repository.removeTracksAt(playlistId, indices)
+                }
+                if (selectedPlaylistId == playlistId) customTracks = remaining
+                refreshPlaylists()
+                Toast.makeText(context, "已从歌单移除 $count 首", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
     Column(modifier = Modifier.fillMaxSize()) {
         // Playlist switcher bar
         Row(
@@ -240,6 +280,8 @@ fun PlaylistTab(
                     text = "已选 ${validSelectedIndices.size} / ${displayTracks.size} 首",
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
                 TextButton(
@@ -262,15 +304,21 @@ fun PlaylistTab(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                PlaylistGroupMode.entries.forEach { mode ->
-                    FilterChip(
-                        selected = groupMode == mode,
-                        onClick = { groupMode = mode },
-                        label = { Text(mode.label) }
-                    )
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    PlaylistGroupMode.entries.forEach { mode ->
+                        FilterChip(
+                            selected = groupMode == mode,
+                            onClick = { groupMode = mode },
+                            label = { Text(mode.label) }
+                        )
+                    }
                 }
-                Spacer(Modifier.weight(1f))
-                if (displayTracks.isNotEmpty()) {
+                if (isDefaultQueue && displayTracks.isNotEmpty()) {
                     IconButton(
                         onClick = {
                             groupMode = PlaylistGroupMode.FLAT
@@ -294,6 +342,15 @@ fun PlaylistTab(
                         }
                         DropdownMenu(expanded = plMenu, onDismissRequest = { plMenu = false }) {
                             if (displayTracks.isNotEmpty()) {
+                                DropdownMenuItem(
+                                    text = { Text("多选曲目") },
+                                    onClick = {
+                                        plMenu = false
+                                        groupMode = PlaylistGroupMode.FLAT
+                                        selectionMode = true
+                                        selectedIndices = emptySet()
+                                    }
+                                )
                                 DropdownMenuItem(
                                     text = { Text("追加到当前播放队列") },
                                     onClick = {
@@ -537,10 +594,16 @@ fun PlaylistTab(
                     if (!isDefaultQueue) {
                         TextButton(
                             onClick = {
-                                onAppendTracksToQueue(selectedTracks)
-                                Toast.makeText(context, "已添加 ${selectedTracks.size} 首到播放队列", Toast.LENGTH_SHORT).show()
-                                selectionMode = false
-                                selectedIndices = emptySet()
+                                val added = onAppendTracksToQueue(selectedTracks)
+                                Toast.makeText(
+                                    context,
+                                    queueAppendMessage(added, selectedTracks.size),
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                                if (added >= 0) {
+                                    selectionMode = false
+                                    selectedIndices = emptySet()
+                                }
                             },
                             enabled = hasSelection
                         ) {
@@ -551,22 +614,10 @@ fun PlaylistTab(
                     }
                     TextButton(
                         onClick = {
-                            val count = validSelectedIndices.size
-                            if (isDefaultQueue) {
-                                onRemoveQueueIndices(validSelectedIndices)
-                                Toast.makeText(context, "已从播放队列移除 $count 首", Toast.LENGTH_SHORT).show()
-                                selectionMode = false
-                                selectedIndices = emptySet()
+                            if (validSelectedIndices.size > 1) {
+                                showBatchRemoveConfirm = true
                             } else {
-                                scope.launch {
-                                    customTracks = withContext(Dispatchers.IO) {
-                                        repository.removeTracksAt(selectedPlaylistId, validSelectedIndices)
-                                    }
-                                    refreshPlaylists()
-                                    Toast.makeText(context, "已从歌单移除 $count 首", Toast.LENGTH_SHORT).show()
-                                    selectionMode = false
-                                    selectedIndices = emptySet()
-                                }
+                                removeSelected(validSelectedIndices)
                             }
                         },
                         enabled = hasSelection
@@ -597,6 +648,28 @@ fun PlaylistTab(
                 onDismiss = { showBatchPlaylistDialog = false }
             )
         }
+    }
+
+    if (showBatchRemoveConfirm) {
+        val removeIndices = selectedIndices.filter { it in displayTracks.indices }.toSet()
+        val listName = if (isDefaultQueue) "播放队列" else "歌单「${selectedMeta?.name.orEmpty()}」"
+        AlertDialog(
+            onDismissRequest = { showBatchRemoveConfirm = false },
+            title = { Text("移除 ${removeIndices.size} 首曲目？") },
+            text = { Text("将从${listName}中移除所选曲目，不会删除音频文件。") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showBatchRemoveConfirm = false
+                        removeSelected(removeIndices)
+                    },
+                    enabled = removeIndices.isNotEmpty()
+                ) { Text("移除", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showBatchRemoveConfirm = false }) { Text("取消") }
+            }
+        )
     }
 
     if (showCreateDialog) {

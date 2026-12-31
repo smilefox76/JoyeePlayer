@@ -139,13 +139,14 @@ class PlayerControllerManager(
         scheduleQueueMetadataEnrichment(tracks)
     }
 
-    fun appendToQueue(tracks: List<TrackItem>, deduplicate: Boolean = true) {
-        val mc = controller ?: return
-        if (tracks.isEmpty()) return
+    /** Returns the number of tracks actually added, or -1 if the controller is not connected yet. */
+    fun appendToQueue(tracks: List<TrackItem>, deduplicate: Boolean = true): Int {
+        val mc = controller ?: return -1
+        if (tracks.isEmpty()) return 0
         val existing = PlaybackStateHolder.state.value.queue
         val existingIds = if (deduplicate) existing.mapTo(HashSet()) { it.id } else emptySet()
         val toAdd = if (deduplicate) tracks.filter { it.id !in existingIds } else tracks
-        if (toAdd.isEmpty()) return
+        if (toAdd.isEmpty()) return 0
 
         val updated = existing + toAdd
         toAdd.forEach { mc.addMediaItem(buildMediaItem(it)) }
@@ -161,6 +162,7 @@ class PlayerControllerManager(
         persistDefaultQueue(updated)
         scheduleQueueMetadataEnrichment(updated)
         DebugLogger.i("Controller", "Appended ${toAdd.size} tracks to queue")
+        return toAdd.size
     }
 
     fun jumpToQueueIndex(index: Int) {

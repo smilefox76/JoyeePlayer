@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.pager.HorizontalPager
@@ -107,6 +108,11 @@ fun JoyeePlayerApp(
     var showOverflowMenu by remember { mutableStateOf(false) }
     var folderLocateNonce by remember { mutableIntStateOf(0) }
     var queueLocateNonce by remember { mutableIntStateOf(0) }
+    // Kept here because pager pages are disposed off-screen and would replay old locate requests.
+    var folderLocateHandled by remember { mutableIntStateOf(0) }
+    var queueLocateHandled by remember { mutableIntStateOf(0) }
+    var folderSelecting by remember { mutableStateOf(false) }
+    var queueSelecting by remember { mutableStateOf(false) }
     var showSearchDialog by remember { mutableStateOf(false) }
     var showSleepTimerDialog by remember { mutableStateOf(false) }
     var showHelpDialog by remember { mutableStateOf(false) }
@@ -210,31 +216,36 @@ fun JoyeePlayerApp(
                                 "${(sleepTimerState.remainingSeconds + 59L) / 60L}m"
                             else -> "${sleepTimerState.remainingSeconds.coerceAtLeast(1L)}s"
                         }
-                        Surface(
-                            shape = RoundedCornerShape(16.dp),
-                            color = MaterialTheme.colorScheme.primaryContainer,
+                        Box(
                             modifier = Modifier
-                                .padding(horizontal = 2.dp)
-                                .clip(RoundedCornerShape(16.dp))
+                                .heightIn(min = 48.dp)
+                                .clip(RoundedCornerShape(24.dp))
                                 .clickable { showSleepTimerDialog = true }
+                                .padding(horizontal = 2.dp),
+                            contentAlignment = Alignment.Center
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(3.dp)
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = MaterialTheme.colorScheme.primaryContainer
                             ) {
-                                Icon(
-                                    imageVector = Icons.Default.Bedtime,
-                                    contentDescription = "睡眠定时已开启",
-                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Text(
-                                    text = badgeText,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer
-                                )
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Bedtime,
+                                        contentDescription = "睡眠定时已开启",
+                                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Text(
+                                        text = badgeText,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                                    )
+                                }
                             }
                         }
                     } else {
@@ -363,6 +374,7 @@ fun JoyeePlayerApp(
 
             HorizontalPager(
                 state = pagerState,
+                userScrollEnabled = !folderSelecting && !queueSelecting,
                 modifier = Modifier.weight(1f)
             ) { page ->
                 when (page) {
@@ -375,6 +387,9 @@ fun JoyeePlayerApp(
                         currentPlayingPath = playbackState.currentTrack?.filePath,
                         repository = repository,
                         locateRequestNonce = folderLocateNonce,
+                        lastHandledLocateNonce = folderLocateHandled,
+                        onLocateHandled = { folderLocateHandled = it },
+                        onSelectionModeChange = { folderSelecting = it },
                         onGoUp = {
                             currentDir.parentFile?.let { parent ->
                                 if (parent.canRead()) reloadDirectory(parent)
@@ -387,7 +402,6 @@ fun JoyeePlayerApp(
                             preferences.folderSortOrder = next
                             reloadDirectory(currentDir, next)
                         },
-                        onRefresh = { reloadDirectory(currentDir) },
                         onToggleFavorite = {
                             scope.launch {
                                 val added = withContext(Dispatchers.IO) {
@@ -405,13 +419,17 @@ fun JoyeePlayerApp(
                         },
                         onAppendToQueue = { tracks ->
                             controllerManager.appendToQueue(tracks, deduplicate = true)
-                        }
+                        },
+                        onShowProperties = { track -> propertyTrack = track }
                     )
 
                     1 -> PlaylistTab(
                         activeQueue = playbackState.queue,
                         currentQueueIndex = playbackState.currentIndex,
                         locateRequestNonce = queueLocateNonce,
+                        lastHandledLocateNonce = queueLocateHandled,
+                        onLocateHandled = { queueLocateHandled = it },
+                        onSelectionModeChange = { queueSelecting = it },
                         repository = repository,
                         onJumpQueueIndex = { controllerManager.jumpToQueueIndex(it) },
                         onRemoveQueueIndex = { controllerManager.removeFromQueue(it) },

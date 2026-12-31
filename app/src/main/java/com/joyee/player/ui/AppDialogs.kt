@@ -166,8 +166,8 @@ fun HelpDialog(onDismiss: () -> Unit) {
                 )
                 HelpSection(
                     title = "三大界面（左右滑动或点顶部标签切换）",
-                    body = "• 文件夹：直接按目录找歌；点击顶部路径可返回上级，长按歌曲或点顶栏多选图标可批量勾选加入歌单/播放队列，点星标收藏常用目录，点排序按钮切换排序；点 .cue 文件可展开分轨播放并切换编码。\n" +
-                        "• 播放列表：管理当前播放队列和自定义歌单；支持「全部 / 按歌手 / 按专辑」切换，长按歌曲或点多选图标可批量加入歌单或移除，点击曲目右侧 ⋮ 可调整顺序、转到源文件夹或查看属性。\n" +
+                    body = "• 文件夹：直接按目录找歌；点击顶部路径可返回上级，长按歌曲或点多选图标可批量勾选加入歌单/播放队列，只选中一首时可点「属性」查看详情，点星标收藏常用目录，点排序按钮切换排序；点 .cue 文件可展开分轨播放并切换编码。\n" +
+                        "• 播放列表：管理当前播放队列和自定义歌单；支持「全部 / 按歌手 / 按专辑」切换，长按歌曲或点多选（自定义歌单在 ⋮ 菜单中）可批量加入歌单或移除，点击曲目右侧 ⋮ 可调整顺序、转到源文件夹或查看属性。\n" +
                         "• 正在播放：上方显示专辑封面（点击封面可查看采样率、位深、码率等属性），下方自动滚动外挂 .lrc 或音频内嵌歌词，点击带时间轴的歌词行可直接跳转。"
                 )
                 HelpSection(
@@ -199,6 +199,13 @@ private fun HelpSection(title: String, body: String) {
             color = MaterialTheme.colorScheme.onSurface
         )
     }
+}
+
+internal fun queueAppendMessage(added: Int, requested: Int): String = when {
+    added < 0 -> "播放器尚未就绪，请稍后再试"
+    added == 0 -> "所选曲目均已在播放队列中"
+    added < requested -> "已添加 $added 首到播放队列，跳过 ${requested - added} 首重复曲目"
+    else -> "已添加 $added 首到播放队列"
 }
 
 @Composable

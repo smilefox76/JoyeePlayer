@@ -10,7 +10,7 @@
 JoyeePlayer 是一款**纯离线、轻量、文件夹优先**的 Android 本地无损音乐播放器，遵循以下核心约束：
 
 1. **严格离线（零联网权限）**：`AndroidManifest.xml` 不声明 `INTERNET` 或任何网络状态权限，CI 构建阶段通过 `aapt2` 强制校验，确保所有数据仅在设备本地流转。
-2. **文件夹优先，兼顾歌单管理**：无需耗时全盘建库即可直接按目录浏览与播放，同时提供长按加歌单、多播放列表、收藏文件夹、递归搜索、按歌手/专辑分组视图及按当前页智能居中定位。
+2. **文件夹优先，兼顾歌单管理**：无需耗时全盘建库即可直接按目录浏览与播放，同时提供长按多选批量加歌单、多播放列表、收藏文件夹、递归搜索、按歌手/专辑分组视图及按当前页智能居中定位。
 3. **全格式无损解码与内存安全**：内置精简纯音频 FFmpeg 7.1 静态库，覆盖 APE、FLAC、WAV、AIFF、ALAC、WV、TTA、DSF/DFF（DSD）、DTS、MPC、WMA、MP3、M4A、AAC、OGG、OPUS 等格式；通过 Media3 背压流控与按字节预算的图像缓存确保超长整轨无损专辑播放不 OOM。
 4. **轻量流畅与可维护性**：采用 Kotlin + Jetpack Compose + AndroidX Media3，UI 按职责拆分为独立模块，结合异步限流探测、SQLite WAL 元数据缓存和流式降采样封面缓存保证低内存与丝滑滑动。
 
@@ -22,7 +22,7 @@ JoyeePlayer 是一款**纯离线、轻量、文件夹优先**的 Android 本地�
 +-----------------------------------------------------------------------+
 |  UI 层 (Jetpack Compose + Material 3 + 全局 4 档字体缩放)             |
 |  MainActivity -> JoyeePlayerApp (顶部栏 / 菜单 / HorizontalPager)     |
-|    ├── FolderBrowserTab   (文件夹浏览 / 排序 / CUE / 长按加歌单)      |
+|    ├── FolderBrowserTab   (文件夹浏览 / 排序 / CUE / 长按多选)        |
 |    ├── PlaylistTab        (播放队列 / 自定义歌单 / 歌手&专辑分组)     |
 |    ├── NowPlayingTab      (专辑封面 / 平滑居中滚动歌词 / 属性查看)    |
 |    ├── PlayerBottomBar    (透明底栏 / SlimSeekBar / 当前曲目条)       |
@@ -109,7 +109,7 @@ JoyeePlayer 是一款**纯离线、轻量、文件夹优先**的 Android 本地�
 
 - **职责清晰的组件拆分**：
   - `JoyeePlayerApp.kt`：顶层协调器、全局 `LocalDensity` 字体缩放、`TopAppBar`、`⋮` 菜单（「转到当前播放」按当前 Tab 智能居中定位、刷新、字体、帮助、退出）与三栏 `HorizontalPager` 调度。
-  - `FolderBrowserTab.kt`：文件夹列表、长按呼出 `FolderTrackActionDialog`（加入当前队列 / 已有歌单 / 新建歌单 / 查看属性）以及滚动居中定位。
+  - `FolderBrowserTab.kt`：文件夹列表、长按或工具栏进入多选（批量加入歌单 / 加入队列 / 立即播放，单选时可查看属性）以及滚动居中定位。多选期间禁用 Pager 左右滑动。
   - `PlaylistTab.kt`：当前播放队列与自定义歌单管理、「全部 / 按歌手 / 按专辑」切换与滚动居中定位。
   - `NowPlayingTab.kt`：专辑封面（点击查看音频技术属性）与 `SyncedLyricBox`（`BoxWithConstraints` 视口居中、`animateScrollBy` 480ms 平滑滚动及当前行高亮胶囊背景）。
   - `PlayerBottomBar.kt`：透明背景底栏（适配 `navigationBarsPadding()`）、自定义 Canvas 细巧进度条 `SlimSeekBar`（含拖动光晕与取消手势保护）及下方当前曲目缩略图/专辑/歌手快捷条。
@@ -141,7 +141,7 @@ JoyeePlayer/
         ├── storage/                    # AudioFileScanner 目录扫描、字节预算封面缓存与批量探测
         └── ui/
             ├── JoyeePlayerApp.kt       # 顶层主界面与菜单协调
-            ├── FolderBrowserTab.kt     # 文件夹浏览与长按加歌单弹窗
+            ├── FolderBrowserTab.kt     # 文件夹浏览与长按多选
             ├── PlaylistTab.kt          # 播放队列与自定义歌单
             ├── NowPlayingTab.kt        # 正在播放与平滑居中滚动歌词
             ├── PlayerBottomBar.kt      # 透明底栏与 SlimSeekBar
