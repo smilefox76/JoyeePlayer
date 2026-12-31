@@ -110,7 +110,7 @@ JoyeePlayer 是一款**纯离线、轻量、文件夹优先**的 Android 本地�
 - **职责清晰的组件拆分**：
   - `JoyeePlayerApp.kt`：顶层协调器、全局 `LocalDensity` 字体缩放、`TopAppBar`、`⋮` 菜单（「转到当前播放」按当前 Tab 智能居中定位、刷新、字体、帮助、退出）与三栏 `HorizontalPager` 调度。
   - `FolderBrowserTab.kt`：文件夹列表、长按或工具栏进入多选（批量加入歌单 / 加入队列 / 立即播放，单选时可查看属性）以及滚动居中定位。多选期间禁用 Pager 左右滑动。
-  - `PlaylistTab.kt`：当前播放队列与自定义歌单管理、「全部 / 按歌手 / 按专辑」切换与滚动居中定位。
+  - `PlaylistTab.kt`：当前播放队列与自定义歌单管理、「全部 / 按歌手 / 按专辑」切换与滚动居中定位；多选以原列表索引记录勾选，三种视图共用，支持整组勾选，列表内容或顺序变化时自动清空。
   - `NowPlayingTab.kt`：专辑封面（点击查看音频技术属性）与 `SyncedLyricBox`（`BoxWithConstraints` 视口居中、`animateScrollBy` 480ms 平滑滚动及当前行高亮胶囊背景）。
   - `PlayerBottomBar.kt`：透明背景底栏（适配 `navigationBarsPadding()`）、自定义 Canvas 细巧进度条 `SlimSeekBar`（含拖动光晕与取消手势保护）及下方当前曲目缩略图/专辑/歌手快捷条。
   - `AppDialogs.kt`：收藏夹、4 档字体选择与使用帮助弹窗。

@@ -49,6 +49,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TriStateCheckbox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -61,6 +62,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -79,6 +81,7 @@ private enum class PlaylistGroupMode(val label: String) {
     BY_ALBUM("按专辑")
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun PlaylistTab(
     activeQueue: List<TrackItem>,
@@ -253,7 +256,7 @@ fun PlaylistTab(
             )
         }
 
-        // Grouping & playlist action bar (or multi-select bar)
+        // Multi-select bar, followed by the always-visible grouping & playlist action bar
         val validSelectedIndices = selectedIndices.filter { it in displayTracks.indices }.toSet()
         val selectedTracks = remember(displayTracks, validSelectedIndices) {
             displayTracks.filterIndexed { idx, _ -> idx in validSelectedIndices }
@@ -296,88 +299,85 @@ fun PlaylistTab(
                     Text(if (allSelected) "取消全选" else "全选")
                 }
             }
-        } else {
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
             Row(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 2.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                    .weight(1f)
+                    .horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Row(
-                    modifier = Modifier
-                        .weight(1f)
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                PlaylistGroupMode.entries.forEach { mode ->
+                    FilterChip(
+                        selected = groupMode == mode,
+                        onClick = { groupMode = mode },
+                        label = { Text(mode.label) }
+                    )
+                }
+            }
+            if (!selectionMode && isDefaultQueue && displayTracks.isNotEmpty()) {
+                IconButton(
+                    onClick = {
+                        selectionMode = true
+                        selectedIndices = emptySet()
+                    }
                 ) {
-                    PlaylistGroupMode.entries.forEach { mode ->
-                        FilterChip(
-                            selected = groupMode == mode,
-                            onClick = { groupMode = mode },
-                            label = { Text(mode.label) }
-                        )
+                    Icon(Icons.Default.Checklist, contentDescription = "多选曲目")
+                }
+            }
+            if (!selectionMode && !isDefaultQueue && selectedMeta != null) {
+                if (displayTracks.isNotEmpty()) {
+                    IconButton(onClick = { onPlayTracks(displayTracks, 0) }) {
+                        Icon(Icons.Default.PlayArrow, contentDescription = "播放此列表")
                     }
                 }
-                if (isDefaultQueue && displayTracks.isNotEmpty()) {
-                    IconButton(
-                        onClick = {
-                            groupMode = PlaylistGroupMode.FLAT
-                            selectionMode = true
-                            selectedIndices = emptySet()
-                        }
-                    ) {
-                        Icon(Icons.Default.Checklist, contentDescription = "多选曲目")
+                var plMenu by remember { mutableStateOf(false) }
+                Box {
+                    IconButton(onClick = { plMenu = true }) {
+                        Icon(Icons.Default.MoreVert, contentDescription = "列表管理")
                     }
-                }
-                if (!isDefaultQueue && selectedMeta != null) {
-                    if (displayTracks.isNotEmpty()) {
-                        IconButton(onClick = { onPlayTracks(displayTracks, 0) }) {
-                            Icon(Icons.Default.PlayArrow, contentDescription = "播放此列表")
+                    DropdownMenu(expanded = plMenu, onDismissRequest = { plMenu = false }) {
+                        if (displayTracks.isNotEmpty()) {
+                            DropdownMenuItem(
+                                text = { Text("多选曲目") },
+                                onClick = {
+                                    plMenu = false
+                                    selectionMode = true
+                                    selectedIndices = emptySet()
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("追加到当前播放队列") },
+                                onClick = {
+                                    plMenu = false
+                                    onAppendTracksToQueue(displayTracks)
+                                }
+                            )
                         }
-                    }
-                    var plMenu by remember { mutableStateOf(false) }
-                    Box {
-                        IconButton(onClick = { plMenu = true }) {
-                            Icon(Icons.Default.MoreVert, contentDescription = "列表管理")
-                        }
-                        DropdownMenu(expanded = plMenu, onDismissRequest = { plMenu = false }) {
-                            if (displayTracks.isNotEmpty()) {
-                                DropdownMenuItem(
-                                    text = { Text("多选曲目") },
-                                    onClick = {
-                                        plMenu = false
-                                        groupMode = PlaylistGroupMode.FLAT
-                                        selectionMode = true
-                                        selectedIndices = emptySet()
-                                    }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("追加到当前播放队列") },
-                                    onClick = {
-                                        plMenu = false
-                                        onAppendTracksToQueue(displayTracks)
-                                    }
-                                )
+                        DropdownMenuItem(
+                            text = { Text("重命名列表") },
+                            onClick = {
+                                plMenu = false
+                                renameTarget = selectedMeta
                             }
-                            DropdownMenuItem(
-                                text = { Text("重命名列表") },
-                                onClick = {
-                                    plMenu = false
-                                    renameTarget = selectedMeta
+                        )
+                        DropdownMenuItem(
+                            text = { Text("删除此列表") },
+                            onClick = {
+                                plMenu = false
+                                scope.launch {
+                                    withContext(Dispatchers.IO) { repository.deletePlaylist(selectedMeta.id) }
+                                    selectedPlaylistId = JoyeeDatabaseHelper.DEFAULT_QUEUE_PLAYLIST_ID
+                                    refreshPlaylists()
                                 }
-                            )
-                            DropdownMenuItem(
-                                text = { Text("删除此列表") },
-                                onClick = {
-                                    plMenu = false
-                                    scope.launch {
-                                        withContext(Dispatchers.IO) { repository.deletePlaylist(selectedMeta.id) }
-                                        selectedPlaylistId = JoyeeDatabaseHelper.DEFAULT_QUEUE_PLAYLIST_ID
-                                        refreshPlaylists()
-                                    }
-                                }
-                            )
-                        }
+                            }
+                        )
                     }
                 }
             }
@@ -484,14 +484,15 @@ fun PlaylistTab(
             }
         } else {
             val grouped = remember(displayTracks, groupMode) {
-                val map = linkedMapOf<String, MutableList<TrackItem>>()
-                for (tr in displayTracks) {
+                val map = linkedMapOf<String, MutableList<IndexedValue<TrackItem>>>()
+                for (entry in displayTracks.withIndex()) {
+                    val tr = entry.value
                     val key = when (groupMode) {
                         PlaylistGroupMode.BY_ARTIST -> tr.artist.ifBlank { "未知歌手" }
                         PlaylistGroupMode.BY_ALBUM -> tr.album.ifBlank { "未知专辑" }
                         PlaylistGroupMode.FLAT -> ""
                     }
-                    map.getOrPut(key) { mutableListOf() }.add(tr)
+                    map.getOrPut(key) { mutableListOf() }.add(entry)
                 }
                 map.entries.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.key })
             }
@@ -503,6 +504,11 @@ fun PlaylistTab(
             ) {
                 grouped.forEach { (groupName, groupTracks) ->
                     val isExpanded = groupName in expandedGroups
+                    val selectedInGroup = if (selectionMode) {
+                        groupTracks.count { it.index in validSelectedIndices }
+                    } else {
+                        0
+                    }
                     item(key = "hdr_${groupMode.name}_$groupName") {
                         Row(
                             modifier = Modifier
@@ -511,40 +517,116 @@ fun PlaylistTab(
                                 .clickable {
                                     expandedGroups = if (isExpanded) expandedGroups - groupName else expandedGroups + groupName
                                 }
-                                .padding(horizontal = 16.dp, vertical = 10.dp),
+                                .padding(
+                                    start = if (selectionMode) 4.dp else 16.dp,
+                                    end = 16.dp,
+                                    top = if (selectionMode) 0.dp else 10.dp,
+                                    bottom = if (selectionMode) 0.dp else 10.dp
+                                ),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
+                            if (selectionMode) {
+                                TriStateCheckbox(
+                                    state = when (selectedInGroup) {
+                                        0 -> ToggleableState.Off
+                                        groupTracks.size -> ToggleableState.On
+                                        else -> ToggleableState.Indeterminate
+                                    },
+                                    onClick = {
+                                        val groupIndices = groupTracks.map { it.index }.toSet()
+                                        selectedIndices = if (selectedInGroup == groupTracks.size) {
+                                            validSelectedIndices - groupIndices
+                                        } else {
+                                            validSelectedIndices + groupIndices
+                                        }
+                                    }
+                                )
+                            }
                             Icon(
                                 imageVector = if (isExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
                                 contentDescription = null
                             )
                             Spacer(Modifier.width(8.dp))
-                            Text(
-                                text = "$groupName (${groupTracks.size})",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.weight(1f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            IconButton(
-                                onClick = { onPlayTracks(groupTracks, 0) },
-                                modifier = Modifier.size(32.dp)
-                            ) {
-                                Icon(Icons.Default.PlayArrow, contentDescription = "播放该分组")
+                            Row(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = groupName,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.weight(1f, fill = false),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = if (selectedInGroup > 0) {
+                                        " ($selectedInGroup/${groupTracks.size})"
+                                    } else {
+                                        " (${groupTracks.size})"
+                                    },
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1
+                                )
+                            }
+                            if (!selectionMode) {
+                                IconButton(
+                                    onClick = { onPlayTracks(groupTracks.map { it.value }, 0) },
+                                    modifier = Modifier.size(32.dp)
+                                ) {
+                                    Icon(Icons.Default.PlayArrow, contentDescription = "播放该分组")
+                                }
                             }
                         }
                         HorizontalDivider(thickness = 0.5.dp)
                     }
                     if (isExpanded) {
-                        itemsIndexed(groupTracks, key = { idx, t -> "grp_${groupName}_${idx}_${t.id}" }) { idx, track ->
+                        itemsIndexed(groupTracks, key = { idx, t -> "grp_${groupName}_${idx}_${t.value.id}" }) { idx, entry ->
+                            val track = entry.value
+                            val isSelected = selectionMode && entry.index in validSelectedIndices
+                            val toggleSelection = {
+                                selectedIndices = if (entry.index in validSelectedIndices) {
+                                    validSelectedIndices - entry.index
+                                } else {
+                                    validSelectedIndices + entry.index
+                                }
+                            }
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clickable { onPlayTracks(groupTracks, idx) }
-                                    .padding(start = 24.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
+                                    .background(
+                                        if (isSelected) MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f)
+                                        else MaterialTheme.colorScheme.surface
+                                    )
+                                    .combinedClickable(
+                                        onClick = {
+                                            if (selectionMode) {
+                                                toggleSelection()
+                                            } else {
+                                                onPlayTracks(groupTracks.map { it.value }, idx)
+                                            }
+                                        },
+                                        onLongClick = {
+                                            if (selectionMode) {
+                                                toggleSelection()
+                                            } else {
+                                                selectionMode = true
+                                                selectedIndices = setOf(entry.index)
+                                            }
+                                        }
+                                    )
+                                    .padding(
+                                        start = if (selectionMode) 12.dp else 24.dp,
+                                        end = 16.dp,
+                                        top = 8.dp,
+                                        bottom = 8.dp
+                                    ),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
+                                if (selectionMode) {
+                                    Checkbox(
+                                        checked = isSelected,
+                                        onCheckedChange = { toggleSelection() }
+                                    )
+                                }
                                 TrackThumbnail(track = track, isCurrent = false, size = 38.dp)
                                 Spacer(Modifier.width(10.dp))
                                 Column(modifier = Modifier.weight(1f)) {
