@@ -230,7 +230,7 @@ object AudioFileScanner {
             // Prefer UTF-named CUE sheets first when a folder contains both GBK and UTF-8 CUEs
             cues.sortWith(
                 compareBy<File> { if (it.name.contains("utf", ignoreCase = true)) 0 else 1 }
-                    .thenWith(standaloneComparator)
+                    .then(standaloneComparator)
             )
             audioFiles.sortWith(standaloneComparator)
             val byStem: Map<String, List<File>> = if (cues.isEmpty()) emptyMap() else audioFiles.groupBy {
