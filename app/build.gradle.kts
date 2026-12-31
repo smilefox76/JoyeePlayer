@@ -27,14 +27,39 @@ android {
         }
     }
 
+    val releaseKeystorePath = System.getenv("KEYSTORE_PATH")?.takeIf { it.isNotBlank() }
+    val releaseKeystorePassword = System.getenv("KEYSTORE_PASSWORD")?.takeIf { it.isNotBlank() }
+    val releaseKeyAlias = System.getenv("KEY_ALIAS")?.takeIf { it.isNotBlank() }
+    val releaseKeyPassword = System.getenv("KEY_PASSWORD")?.takeIf { it.isNotBlank() } ?: releaseKeystorePassword
+    val hasReleaseSigning = releaseKeystorePath != null &&
+        file(releaseKeystorePath).exists() &&
+        releaseKeystorePassword != null &&
+        releaseKeyAlias != null &&
+        releaseKeyPassword != null
+
+    signingConfigs {
+        if (hasReleaseSigning) {
+            create("release") {
+                storeFile = file(releaseKeystorePath!!)
+                storePassword = releaseKeystorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
+    }
+
     buildTypes {
         debug {
             buildConfigField("boolean", "ENABLE_DEBUG_CONSOLE", "true")
         }
         release {
-            // Temporary debug signing so Release APK can be installed directly for testing.
-            // Replace with a dedicated release keystore before final distribution.
-            signingConfig = signingConfigs.getByName("debug")
+            // Use persistent release keystore when configured via CI secrets/env;
+            // fall back to debug signing when unset so local/fork builds still succeed.
+            signingConfig = if (hasReleaseSigning) {
+                signingConfigs.getByName("release")
+            } else {
+                signingConfigs.getByName("debug")
+            }
             // Set to false for final release to strip DebugConsoleDialog and DebugLogger.
             buildConfigField("boolean", "ENABLE_DEBUG_CONSOLE", "true")
             isMinifyEnabled = true

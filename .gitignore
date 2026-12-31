@@ -17,7 +17,11 @@ native/ffmpeg-build/build/
 
 # Keystores & local secrets
 *.jks
+*.p12
+*.pfx
 *.keystore
+*.key
+*.crt
 
 # OS junk
 .DS_Store
