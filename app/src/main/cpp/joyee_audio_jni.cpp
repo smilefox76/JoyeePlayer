@@ -93,6 +93,7 @@ struct DecoderSession {
     int decode_errors = 0;
     bool draining = false;
     bool eof = false;
+    std::string last_error;
 
     static constexpr int MAX_CONSECUTIVE_ERRORS = 32;
 
@@ -171,13 +172,12 @@ struct DecoderSession {
             if (ret != AVERROR(EAGAIN)) {
                 decode_errors++;
                 consecutive_errors++;
-                setLastError(
+                last_error =
                     "avcodec_receive_frame err #" + std::to_string(decode_errors) +
                     " (pkt=" + std::to_string(packets_read) +
                     ", frames=" + std::to_string(frames_decoded) +
                     ", pts=" + std::to_string(current_pts_us / 1000) + "ms): " +
-                    avErrToString(ret)
-                );
+                    avErrToString(ret);
                 if (draining || consecutive_errors >= MAX_CONSECUTIVE_ERRORS) {
                     eof = true;
                     return false;
@@ -193,19 +193,17 @@ struct DecoderSession {
                 int read_ret = av_read_frame(fmt_ctx, pkt);
                 if (read_ret < 0) {
                     if (read_ret == AVERROR_EOF) {
-                        setLastError(
+                        last_error =
                             "EOF normal (pkts=" + std::to_string(packets_read) +
                             ", frames=" + std::to_string(frames_decoded) +
                             ", errs=" + std::to_string(decode_errors) +
-                            ", pts=" + std::to_string(current_pts_us / 1000) + "ms)"
-                        );
+                            ", pts=" + std::to_string(current_pts_us / 1000) + "ms)";
                     } else {
-                        setLastError(
+                        last_error =
                             "av_read_frame err (pkts=" + std::to_string(packets_read) +
                             ", frames=" + std::to_string(frames_decoded) +
                             ", pts=" + std::to_string(current_pts_us / 1000) + "ms): " +
-                            avErrToString(read_ret)
-                        );
+                            avErrToString(read_ret);
                     }
                     draining = true;
                     avcodec_send_packet(codec_ctx, nullptr);
@@ -221,12 +219,11 @@ struct DecoderSession {
                 if (send_ret < 0 && send_ret != AVERROR(EAGAIN)) {
                     decode_errors++;
                     consecutive_errors++;
-                    setLastError(
+                    last_error =
                         "avcodec_send_packet err #" + std::to_string(decode_errors) +
                         " (pkt=" + std::to_string(packets_read) +
                         ", pts=" + std::to_string(current_pts_us / 1000) + "ms): " +
-                        avErrToString(send_ret)
-                    );
+                        avErrToString(send_ret);
                     if (consecutive_errors >= MAX_CONSECUTIVE_ERRORS) {
                         eof = true;
                         return false;
@@ -291,6 +288,19 @@ Java_com_joyee_player_nativebridge_AudioDecoderBridge_nativeGetLastError(
     return bytesToJavaString(env, g_last_error);
 }
 
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_joyee_player_nativebridge_AudioDecoderBridge_nativeGetSessionError(
+        JNIEnv* env,
+        jobject /* thiz */,
+        jlong handle) {
+    auto* session = reinterpret_cast<DecoderSession*>(handle);
+    if (!session) {
+        std::lock_guard<std::mutex> lock(g_err_mutex);
+        return bytesToJavaString(env, g_last_error);
+    }
+    return bytesToJavaString(env, session->last_error);
+}
+
 extern "C" JNIEXPORT jlong JNICALL
 Java_com_joyee_player_nativebridge_AudioDecoderBridge_nativeOpen(
         JNIEnv* env,
@@ -351,15 +361,21 @@ Java_com_joyee_player_nativebridge_AudioDecoderBridge_nativeOpen(
         return 0;
     }
 
-    AVChannelLayout in_layout;
+    AVChannelLayout in_layout{};
     if (session->codec_ctx->ch_layout.nb_channels > 0) {
-        av_channel_layout_copy(&in_layout, &session->codec_ctx->ch_layout);
+        ret = av_channel_layout_copy(&in_layout, &session->codec_ctx->ch_layout);
+        if (ret < 0) {
+            setLastError("av_channel_layout_copy failed: " + avErrToString(ret));
+            av_channel_layout_uninit(&in_layout);
+            delete session;
+            return 0;
+        }
     } else {
         av_channel_layout_default(&in_layout, 2);
     }
 
     session->out_channels = (in_layout.nb_channels == 1) ? 1 : 2;
-    AVChannelLayout out_layout;
+    AVChannelLayout out_layout{};
     av_channel_layout_default(&out_layout, session->out_channels);
 
     int in_sample_rate = session->codec_ctx->sample_rate > 0 ? session->codec_ctx->sample_rate : 44100;
@@ -530,9 +546,9 @@ Java_com_joyee_player_nativebridge_AudioDecoderBridge_nativeSeek(
     session->current_pts_us = target_us;
 
     if (ret < 0) {
-        setLastError("av_seek_frame failed: " + avErrToString(ret));
+        session->last_error = "av_seek_frame failed: " + avErrToString(ret);
     } else {
-        setLastError("");
+        session->last_error.clear();
     }
     return ret;
 }

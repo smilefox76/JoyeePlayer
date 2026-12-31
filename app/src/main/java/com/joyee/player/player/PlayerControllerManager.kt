@@ -20,6 +20,7 @@ import com.joyee.player.model.TrackItem
 import com.joyee.player.storage.AudioFileScanner
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
@@ -37,6 +38,8 @@ class PlayerControllerManager(
 ) {
     private val appContext = context.applicationContext
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val persistDispatcher = Dispatchers.IO.limitedParallelism(1)
     private var controllerFuture: ListenableFuture<MediaController>? = null
     private var controller: MediaController? = null
     private var progressJob: Job? = null
@@ -353,9 +356,10 @@ class PlayerControllerManager(
     }
 
     private fun persistDefaultQueue(tracks: List<TrackItem>) {
-        scope.launch(Dispatchers.IO) {
+        val snapshot = tracks.toList()
+        scope.launch(persistDispatcher) {
             runCatching {
-                repository.replaceTracks(JoyeeDatabaseHelper.DEFAULT_QUEUE_PLAYLIST_ID, tracks)
+                repository.replaceTracks(JoyeeDatabaseHelper.DEFAULT_QUEUE_PLAYLIST_ID, snapshot)
             }.onFailure { err ->
                 DebugLogger.w("DB", "Failed to persist default queue: ${err.message}")
             }

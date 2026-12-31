@@ -1056,6 +1056,9 @@ private fun PersistentPlayerBottomBar(
                         dragging = false
                         onSeekTo((frac * durationMs.toFloat()).toLong())
                     },
+                    onScrubCancel = {
+                        dragging = false
+                    },
                     modifier = Modifier
                         .weight(1f)
                         .padding(horizontal = 6.dp)
@@ -1154,6 +1157,7 @@ private fun SlimSeekBar(
     isDragging: Boolean,
     onScrub: (Float) -> Unit,
     onScrubEnd: (Float) -> Unit,
+    onScrubCancel: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val activeColor = MaterialTheme.colorScheme.primary
@@ -1162,6 +1166,7 @@ private fun SlimSeekBar(
     val currentEnabled by rememberUpdatedState(enabled)
     val currentOnScrub by rememberUpdatedState(onScrub)
     val currentOnScrubEnd by rememberUpdatedState(onScrubEnd)
+    val currentOnScrubCancel by rememberUpdatedState(onScrubCancel)
     var lastDragFrac by remember { mutableFloatStateOf(progress) }
 
     Canvas(
@@ -1195,7 +1200,7 @@ private fun SlimSeekBar(
                     },
                     onDragCancel = {
                         if (!currentEnabled) return@detectHorizontalDragGestures
-                        currentOnScrubEnd(lastDragFrac)
+                        currentOnScrubCancel()
                     }
                 )
             }

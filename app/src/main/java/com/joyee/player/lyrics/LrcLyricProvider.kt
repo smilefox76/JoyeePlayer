@@ -15,6 +15,10 @@ class LrcLyricProvider : LyricProvider {
     private val timeTagRegex = Regex("""\[(\d{1,3}):(\d{2})(?:[.:](\d{1,3}))?]""")
     private val metadataTagRegex = Regex("""^\[[a-zA-Z]+:.*]$""")
 
+    companion object {
+        private const val MAX_LRC_BYTES = 2L * 1024L * 1024L
+    }
+
     override suspend fun loadLyrics(track: TrackItem): List<LyricLine> = withContext(Dispatchers.IO) {
         // 1. External .lrc file in same folder (exact or case-insensitive match)
         val audioFile = track.file
@@ -34,7 +38,7 @@ class LrcLyricProvider : LyricProvider {
                             f.nameWithoutExtension.equals(track.title, ignoreCase = true))
                 }
 
-            if (lrcFile != null) {
+            if (lrcFile != null && lrcFile.length() in 1L..MAX_LRC_BYTES) {
                 val bytes = runCatching { lrcFile.readBytes() }.getOrNull()
                 if (bytes != null && bytes.isNotEmpty()) {
                     val parsed = parseLyrics(decodeText(bytes))

@@ -20,11 +20,15 @@ data class CueParseResult(
 )
 
 object CueParser {
+    private const val MAX_CUE_BYTES = 2L * 1024L * 1024L
     val supportedCharsets = listOf("AUTO", "UTF-8", "GB18030", "Big5", "Shift_JIS", "UTF-16")
 
     fun parse(cueFile: File, forcedCharset: String = "AUTO"): CueParseResult {
         if (!cueFile.exists() || !cueFile.isFile) {
             return CueParseResult(cueFile, forcedCharset, "", "", emptyList(), "CUE 文件不存在")
+        }
+        if (cueFile.length() > MAX_CUE_BYTES) {
+            return CueParseResult(cueFile, forcedCharset, "", "", emptyList(), "CUE 文件过大（超过 2MB）")
         }
         val rawBytes = runCatching { cueFile.readBytes() }.getOrElse {
             return CueParseResult(cueFile, forcedCharset, "", "", emptyList(), "读取失败: ${it.message}")

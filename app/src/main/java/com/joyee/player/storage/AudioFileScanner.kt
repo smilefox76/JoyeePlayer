@@ -38,9 +38,20 @@ object AudioFileScanner {
         "front.jpg", "front.jpeg", "front.png"
     )
 
-    private val artworkCache = LruCache<String, Bitmap>(16)
-    private val thumbCache = LruCache<String, Bitmap>(96)
-    private val notifArtworkCache = LruCache<String, ByteArray>(8)
+    private const val MAX_ARTWORK_CACHE_KB = 12 * 1024
+    private const val MAX_THUMB_CACHE_KB = 6 * 1024
+    private const val MAX_NOTIF_CACHE_KB = 2 * 1024
+    private const val MAX_COVER_FILE_BYTES = 32L * 1024L * 1024L
+
+    private val artworkCache = object : LruCache<String, Bitmap>(MAX_ARTWORK_CACHE_KB) {
+        override fun sizeOf(key: String, value: Bitmap): Int = (value.allocationByteCount / 1024).coerceAtLeast(1)
+    }
+    private val thumbCache = object : LruCache<String, Bitmap>(MAX_THUMB_CACHE_KB) {
+        override fun sizeOf(key: String, value: Bitmap): Int = (value.allocationByteCount / 1024).coerceAtLeast(1)
+    }
+    private val notifArtworkCache = object : LruCache<String, ByteArray>(MAX_NOTIF_CACHE_KB) {
+        override fun sizeOf(key: String, value: ByteArray): Int = (value.size / 1024).coerceAtLeast(1)
+    }
     private val folderCoverCache = ConcurrentHashMap<String, String>()
     private val noThumbPaths: MutableSet<String> =
         Collections.newSetFromMap(ConcurrentHashMap<String, Boolean>())
@@ -155,13 +166,10 @@ object AudioFileScanner {
                 thumbCache.put(track.filePath, cached)
                 return@withContext cached
             }
-            val bytes = runCatching { File(coverPath).readBytes() }.getOrNull()
-            if (bytes != null && bytes.isNotEmpty()) {
-                decodeScaledBitmap(bytes, maxDim = targetPx)?.let { bmp ->
-                    thumbCache.put(dirKey, bmp)
-                    thumbCache.put(track.filePath, bmp)
-                    return@withContext bmp
-                }
+            decodeScaledBitmapFile(coverPath, maxDim = targetPx)?.let { bmp ->
+                thumbCache.put(dirKey, bmp)
+                thumbCache.put(track.filePath, bmp)
+                return@withContext bmp
             }
         }
 
@@ -185,12 +193,9 @@ object AudioFileScanner {
         // 2. Fallback to folder cover image
         val coverPath = findFolderCoverPath(track.file.parentFile)
         if (coverPath.isNotEmpty()) {
-            val bytes = runCatching { File(coverPath).readBytes() }.getOrNull()
-            if (bytes != null && bytes.isNotEmpty()) {
-                decodeScaledBitmap(bytes)?.let { bmp ->
-                    artworkCache.put(track.filePath, bmp)
-                    return@withContext bmp
-                }
+            decodeScaledBitmapFile(coverPath)?.let { bmp ->
+                artworkCache.put(track.filePath, bmp)
+                return@withContext bmp
             }
         }
         null
@@ -286,11 +291,26 @@ object AudioFileScanner {
     private fun decodeScaledBitmap(bytes: ByteArray, maxDim: Int = 800): Bitmap? {
         val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+        if (opts.outWidth <= 0 || opts.outHeight <= 0) return null
         var sample = 1
         while (opts.outWidth / sample > maxDim || opts.outHeight / sample > maxDim) {
             sample *= 2
         }
         val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sample }
         return runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size, decodeOpts) }.getOrNull()
+    }
+
+    private fun decodeScaledBitmapFile(path: String, maxDim: Int = 800): Bitmap? {
+        val file = File(path)
+        if (!file.isFile || file.length() !in 1L..MAX_COVER_FILE_BYTES) return null
+        val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(path, opts)
+        if (opts.outWidth <= 0 || opts.outHeight <= 0) return null
+        var sample = 1
+        while (opts.outWidth / sample > maxDim || opts.outHeight / sample > maxDim) {
+            sample *= 2
+        }
+        val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sample }
+        return runCatching { BitmapFactory.decodeFile(path, decodeOpts) }.getOrNull()
     }
 }

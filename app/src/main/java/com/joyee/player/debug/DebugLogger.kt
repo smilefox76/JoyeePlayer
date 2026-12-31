@@ -10,6 +10,7 @@ import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.Executors
 
 data class DebugLogEntry(
     val timestamp: String,
@@ -26,6 +27,9 @@ object DebugLogger {
     private val timeFormat = SimpleDateFormat("HH:mm:ss.SSS", Locale.US)
     private val lock = Any()
     private val buffer = ArrayDeque<DebugLogEntry>(MAX_ENTRIES)
+    private val ioExecutor = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "JoyeeDebugLogIO").apply { isDaemon = true }
+    }
 
     @Volatile
     private var initialized = false
@@ -117,11 +121,22 @@ object DebugLogger {
 
     fun clear() {
         if (!BuildConfig.ENABLE_DEBUG_CONSOLE) return
+        val sFile: File?
         synchronized(lock) {
             buffer.clear()
             _logs.value = emptyList()
-            runCatching { sessionLogFile?.writeText("") }
+            sFile = sessionLogFile
         }
+        if (sFile != null) {
+            ioExecutor.execute { runCatching { sFile.writeText("") } }
+        }
+    }
+
+    fun heapSummary(): String {
+        val rt = Runtime.getRuntime()
+        val usedMb = (rt.totalMemory() - rt.freeMemory()) / (1024L * 1024L)
+        val maxMb = rt.maxMemory() / (1024L * 1024L)
+        return "heap=${usedMb}MB/${maxMb}MB"
     }
 
     fun dumpText(): String = _logs.value.joinToString("\n") { it.formatLine() }
@@ -134,22 +149,27 @@ object DebugLogger {
     }
 
     private fun append(level: String, tag: String, message: String) {
+        val entry: DebugLogEntry
+        val sFile: File?
         synchronized(lock) {
             val ts = timeFormat.format(Date())
-            val entry = DebugLogEntry(ts, level, tag, message)
+            entry = DebugLogEntry(ts, level, tag, message)
             if (buffer.size >= MAX_ENTRIES) {
                 buffer.removeFirst()
             }
             buffer.addLast(entry)
             _logs.value = buffer.toList()
+            sFile = sessionLogFile
+        }
 
-            val sFile = sessionLogFile
-            if (sFile != null && (level != "D" || tag == "FFmpeg" || tag == "Player" || tag == "Service")) {
+        if (sFile != null && (level != "D" || tag == "FFmpeg" || tag == "Player" || tag == "Service")) {
+            val line = entry.formatLine() + "\n"
+            ioExecutor.execute {
                 runCatching {
                     if (sFile.length() > MAX_SESSION_LOG_BYTES) {
                         sFile.writeText("")
                     }
-                    sFile.appendText(entry.formatLine() + "\n")
+                    sFile.appendText(line)
                 }
             }
         }

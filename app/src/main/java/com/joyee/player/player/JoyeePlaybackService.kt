@@ -11,17 +11,9 @@ import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.common.util.Util
-import androidx.media3.datasource.DefaultDataSource
-import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
-import androidx.media3.exoplayer.drm.DrmSessionManagerProvider
-import androidx.media3.exoplayer.source.ClippingMediaSource
-import androidx.media3.exoplayer.source.MediaSource
-import androidx.media3.exoplayer.source.ProgressiveMediaSource
-import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import androidx.media3.session.SessionCommand
@@ -60,65 +52,12 @@ class JoyeePlaybackService : MediaSessionService() {
             .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
             .build()
 
-        val progressiveFactory = ProgressiveMediaSource.Factory(
-            DefaultDataSource.Factory(this),
-            FfmpegExtractorsFactory()
-        ).setContinueLoadingCheckIntervalBytes(16 * 1024)
-
-        val mediaSourceFactory = object : MediaSource.Factory {
-            override fun setDrmSessionManagerProvider(
-                drmSessionManagerProvider: DrmSessionManagerProvider
-            ): MediaSource.Factory = this
-
-            override fun setLoadErrorHandlingPolicy(
-                loadErrorHandlingPolicy: LoadErrorHandlingPolicy
-            ): MediaSource.Factory {
-                progressiveFactory.setLoadErrorHandlingPolicy(loadErrorHandlingPolicy)
-                return this
-            }
-
-            override fun getSupportedTypes(): IntArray = intArrayOf(C.CONTENT_TYPE_OTHER)
-
-            override fun createMediaSource(mediaItem: MediaItem): MediaSource {
-                val baseSource = progressiveFactory.createMediaSource(mediaItem)
-                val clip = mediaItem.clippingConfiguration
-                if (clip.startPositionMs == 0L && clip.endPositionMs == C.TIME_END_OF_SOURCE) {
-                    return baseSource
-                }
-                val startUs = Util.msToUs(clip.startPositionMs)
-                val endUs = if (clip.endPositionMs == C.TIME_END_OF_SOURCE) {
-                    C.TIME_END_OF_SOURCE
-                } else {
-                    Util.msToUs(clip.endPositionMs)
-                }
-                return ClippingMediaSource(
-                    baseSource,
-                    startUs,
-                    endUs,
-                    /* enableInitialDiscontinuity = */ !clip.startsAtKeyFrame,
-                    /* allowDynamicClippingUpdates = */ false,
-                    /* relativeToDefaultPosition = */ clip.relativeToDefaultPosition
-                )
-            }
-        }
-
-        val loadControl = DefaultLoadControl.Builder()
-            .setBufferDurationsMs(
-                /* minBufferMs = */ 15_000,
-                /* maxBufferMs = */ 30_000,
-                /* bufferForPlaybackMs = */ 1_000,
-                /* bufferForPlaybackAfterRebufferMs = */ 2_000
-            )
-            .setTargetBufferBytes(8 * 1024 * 1024)
-            .setPrioritizeTimeOverSizeThresholds(false)
-            .build()
-
         val exoPlayer = ExoPlayer.Builder(
             this,
             DefaultRenderersFactory(this),
-            mediaSourceFactory
+            PlayerMediaSourceFactory.create(this)
         )
-            .setLoadControl(loadControl)
+            .setLoadControl(PlayerMediaSourceFactory.createLoadControl())
             .setAudioAttributes(audioAttributes, /* handleAudioFocus = */ true)
             .setHandleAudioBecomingNoisy(true)
             .setMaxSeekToPreviousPositionMs(3000L)

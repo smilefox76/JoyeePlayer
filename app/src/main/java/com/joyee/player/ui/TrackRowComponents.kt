@@ -34,7 +34,9 @@ fun TrackThumbnail(
         initialValue = AudioFileScanner.getCachedThumbnail(track),
         key1 = track.filePath
     ) {
-        if (value == null) {
+        val cached = AudioFileScanner.getCachedThumbnail(track)
+        value = cached
+        if (cached == null) {
             value = AudioFileScanner.loadThumbnail(track)
         }
     }

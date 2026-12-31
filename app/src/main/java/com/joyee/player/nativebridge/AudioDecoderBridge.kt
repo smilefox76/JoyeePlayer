@@ -34,6 +34,12 @@ object AudioDecoderBridge {
         return runCatching { nativeGetLastError() }.getOrDefault("")
     }
 
+    fun getSessionError(handle: Long): String {
+        if (!isLoaded) return "Native library not loaded"
+        if (handle == 0L) return getLastError()
+        return runCatching { nativeGetSessionError(handle) }.getOrDefault("")
+    }
+
     fun open(path: String): Long {
         if (!isLoaded) return 0L
         return nativeOpen(path)
@@ -92,6 +98,7 @@ object AudioDecoderBridge {
 
     private external fun nativeGetEngineSummary(): String
     private external fun nativeGetLastError(): String
+    private external fun nativeGetSessionError(handle: Long): String
     private external fun nativeOpen(path: String): Long
     private external fun nativeGetStreamInfo(handle: Long): LongArray
     private external fun nativeGetMetadata(handle: Long): Array<String>
