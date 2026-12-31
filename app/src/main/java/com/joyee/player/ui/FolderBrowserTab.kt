@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -47,6 +48,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -79,6 +81,7 @@ fun FolderBrowserTab(
     sortOrder: FolderSortOrder,
     isFavorite: Boolean,
     currentPlayingPath: String?,
+    locateRequestNonce: Int = 0,
     onGoUp: () -> Unit,
     onCycleSortOrder: () -> Unit,
     onRefresh: () -> Unit,
@@ -88,6 +91,18 @@ fun FolderBrowserTab(
     onPlayTrack: (List<TrackItem>, Int) -> Unit,
     onTrackLongClick: (TrackItem) -> Unit
 ) {
+    val listState = rememberLazyListState()
+    var lastHandledLocateNonce by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(locateRequestNonce, browseResult, currentPlayingPath) {
+        if (locateRequestNonce <= lastHandledLocateNonce || currentPlayingPath == null) return@LaunchedEffect
+        val audioIndex = browseResult.audioTracks.indexOfFirst { it.filePath == currentPlayingPath }
+        if (audioIndex >= 0) {
+            lastHandledLocateNonce = locateRequestNonce
+            val targetItemIndex = browseResult.directories.size + browseResult.cueFiles.size + audioIndex
+            listState.animateScrollToItem(targetItemIndex)
+        }
+    }
     if (!hasStoragePermission) {
         Box(
             modifier = Modifier
@@ -180,7 +195,10 @@ fun FolderBrowserTab(
                 )
             }
         } else {
-            LazyColumn(modifier = Modifier.fillMaxSize()) {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxSize()
+            ) {
                 items(browseResult.directories, key = { it.absolutePath }) { dir ->
                     Row(
                         modifier = Modifier

@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
@@ -71,6 +72,7 @@ private enum class PlaylistGroupMode(val label: String) {
 fun PlaylistTab(
     activeQueue: List<TrackItem>,
     currentQueueIndex: Int,
+    locateRequestNonce: Int = 0,
     repository: PlaylistRepository,
     onJumpQueueIndex: (Int) -> Unit,
     onRemoveQueueIndex: (Int) -> Unit,
@@ -81,11 +83,21 @@ fun PlaylistTab(
     onShowProperties: (TrackItem) -> Unit
 ) {
     val scope = rememberCoroutineScope()
+    val flatListState = rememberLazyListState()
     var playlists by remember { mutableStateOf<List<PlaylistMeta>>(emptyList()) }
     var selectedPlaylistId by remember { mutableLongStateOf(JoyeeDatabaseHelper.DEFAULT_QUEUE_PLAYLIST_ID) }
     var customTracks by remember { mutableStateOf<List<TrackItem>>(emptyList()) }
     var groupMode by remember { mutableStateOf(PlaylistGroupMode.FLAT) }
     var expandedGroups by remember { mutableStateOf<Set<String>>(emptySet()) }
+
+    LaunchedEffect(locateRequestNonce) {
+        if (locateRequestNonce <= 0) return@LaunchedEffect
+        selectedPlaylistId = JoyeeDatabaseHelper.DEFAULT_QUEUE_PLAYLIST_ID
+        groupMode = PlaylistGroupMode.FLAT
+        if (currentQueueIndex in activeQueue.indices) {
+            flatListState.animateScrollToItem(currentQueueIndex)
+        }
+    }
 
     var showCreateDialog by remember { mutableStateOf(false) }
     var renameTarget by remember { mutableStateOf<PlaylistMeta?>(null) }
@@ -249,7 +261,10 @@ fun PlaylistTab(
                 }
             }
         } else if (groupMode == PlaylistGroupMode.FLAT) {
-            LazyColumn(modifier = Modifier.fillMaxSize()) {
+            LazyColumn(
+                state = flatListState,
+                modifier = Modifier.fillMaxSize()
+            ) {
                 itemsIndexed(displayTracks, key = { idx, item -> "${selectedPlaylistId}_${idx}_${item.id}" }) { index, track ->
                     val isCurrent = isDefaultQueue && index == currentQueueIndex
                     TrackListItemRow(

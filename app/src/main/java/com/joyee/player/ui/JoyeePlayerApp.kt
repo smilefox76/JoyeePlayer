@@ -11,7 +11,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -29,6 +28,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -97,6 +97,8 @@ fun JoyeePlayerApp(
     var showFavoritesDialog by remember { mutableStateOf(false) }
     var showDebugDialog by remember { mutableStateOf(false) }
     var showOverflowMenu by remember { mutableStateOf(false) }
+    var folderLocateNonce by remember { mutableIntStateOf(0) }
+    var queueLocateNonce by remember { mutableIntStateOf(0) }
     var showSearchDialog by remember { mutableStateOf(false) }
     var showSleepTimerDialog by remember { mutableStateOf(false) }
     var showHelpDialog by remember { mutableStateOf(false) }
@@ -194,17 +196,6 @@ fun JoyeePlayerApp(
                         Icon(Icons.Default.Search, contentDescription = "本地搜索")
                     }
 
-                    IconButton(onClick = {
-                        val playingFile = playbackState.currentTrack?.file
-                        val parent = playingFile?.parentFile
-                        if (parent != null && parent.exists()) {
-                            reloadDirectory(parent)
-                            scope.launch { pagerState.animateScrollToPage(0) }
-                        }
-                    }) {
-                        Icon(Icons.Default.MyLocation, contentDescription = "定位当前播放曲目")
-                    }
-
                     IconButton(onClick = { showSleepTimerDialog = true }) {
                         Icon(
                             imageVector = Icons.Default.Bedtime,
@@ -228,6 +219,29 @@ fun JoyeePlayerApp(
                             expanded = showOverflowMenu,
                             onDismissRequest = { showOverflowMenu = false }
                         ) {
+                            DropdownMenuItem(
+                                text = { Text("定位当前播放曲目") },
+                                enabled = playbackState.currentTrack != null,
+                                onClick = {
+                                    showOverflowMenu = false
+                                    val playingFile = playbackState.currentTrack?.file ?: return@DropdownMenuItem
+                                    when (pagerState.currentPage) {
+                                        1 -> {
+                                            queueLocateNonce++
+                                        }
+                                        else -> {
+                                            val parent = playingFile.parentFile
+                                            if (parent != null && parent.exists()) {
+                                                reloadDirectory(parent)
+                                                folderLocateNonce++
+                                                if (pagerState.currentPage != 0) {
+                                                    scope.launch { pagerState.animateScrollToPage(0) }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            )
                             DropdownMenuItem(
                                 text = { Text("刷新当前目录") },
                                 onClick = {
@@ -321,6 +335,7 @@ fun JoyeePlayerApp(
                         sortOrder = sortOrder,
                         isFavorite = isCurrentDirFavorite,
                         currentPlayingPath = playbackState.currentTrack?.filePath,
+                        locateRequestNonce = folderLocateNonce,
                         onGoUp = {
                             currentDir.parentFile?.let { parent ->
                                 if (parent.canRead()) reloadDirectory(parent)
@@ -357,6 +372,7 @@ fun JoyeePlayerApp(
                     1 -> PlaylistTab(
                         activeQueue = playbackState.queue,
                         currentQueueIndex = playbackState.currentIndex,
+                        locateRequestNonce = queueLocateNonce,
                         repository = repository,
                         onJumpQueueIndex = { controllerManager.jumpToQueueIndex(it) },
                         onRemoveQueueIndex = { controllerManager.removeFromQueue(it) },
