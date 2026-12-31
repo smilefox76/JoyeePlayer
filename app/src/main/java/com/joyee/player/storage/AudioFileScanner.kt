@@ -53,7 +53,7 @@ object AudioFileScanner {
     const val MAX_RECURSIVE_DEPTH = 8
     const val MAX_RECURSIVE_TRACKS = 5000
     const val MIN_RECURSIVE_AUDIO_BYTES = 256L * 1024L
-    const val MAX_RECURSIVE_EAGER_PROBE = 120
+    const val MAX_EAGER_PROBE = 120
 
     private val ignoredRecursiveDirNames = setOf(
         "\$recycle.bin",
@@ -188,7 +188,11 @@ object AudioFileScanner {
         stack.addLast(rootDir to 0)
         val visitedCanonical = HashSet<String>()
         val blocks = mutableListOf<FolderTrackBlock>()
-        val standaloneComparator = fileComparator(sortOrder)
+        val fileOrder = fileComparator(sortOrder)
+        val standaloneComparator = Comparator<File> { a, b ->
+            ensureActive()
+            fileOrder.compare(a, b)
+        }
 
         var totalTracks = 0
         var capped = false
@@ -202,28 +206,37 @@ object AudioFileScanner {
 
             val children = if (dir === rootDir) rootChildren else (dir.listFiles() ?: continue)
 
-            if (depth < MAX_RECURSIVE_DEPTH) {
-                val subDirs = children
-                    .filter { it.isDirectory && !shouldSkipRecursiveDir(it) }
-                    .sortedWith(compareByDescending(String.CASE_INSENSITIVE_ORDER) { it.name })
-                for (sub in subDirs) {
-                    stack.addLast(sub to (depth + 1))
+            val subDirs = mutableListOf<File>()
+            val cues = mutableListOf<File>()
+            val audioFiles = mutableListOf<File>()
+            for (child in children) {
+                ensureActive()
+                if (child.name.startsWith(".")) continue
+                when {
+                    child.isDirectory -> if (depth < MAX_RECURSIVE_DEPTH && !shouldSkipRecursiveDir(child)) {
+                        subDirs += child
+                    }
+                    isCueFile(child) -> cues += child
+                    isSupportedAudio(child) -> audioFiles += child
                 }
             }
+            subDirs.sortWith(compareByDescending(String.CASE_INSENSITIVE_ORDER) { it.name })
+            for (sub in subDirs) {
+                ensureActive()
+                stack.addLast(sub to (depth + 1))
+            }
+            if (audioFiles.isEmpty()) continue
 
             // Prefer UTF-named CUE sheets first when a folder contains both GBK and UTF-8 CUEs
-            val cues = children
-                .filter { !it.name.startsWith(".") && isCueFile(it) }
-                .sortedWith(
-                    compareBy<File> { if (it.name.contains("utf", ignoreCase = true)) 0 else 1 }
-                        .thenWith(standaloneComparator)
-                )
-
-            val audioFiles = children
-                .filter { !it.name.startsWith(".") && isSupportedAudio(it) }
-                .sortedWith(standaloneComparator)
-
-            if (cues.isEmpty() && audioFiles.isEmpty()) continue
+            cues.sortWith(
+                compareBy<File> { if (it.name.contains("utf", ignoreCase = true)) 0 else 1 }
+                    .thenWith(standaloneComparator)
+            )
+            audioFiles.sortWith(standaloneComparator)
+            val byStem: Map<String, List<File>> = if (cues.isEmpty()) emptyMap() else audioFiles.groupBy {
+                ensureActive()
+                it.nameWithoutExtension.lowercase(Locale.ROOT)
+            }
 
             val claimedImagePaths = HashSet<String>()
             val smallCheckedPaths = HashSet<String>()
@@ -231,13 +244,21 @@ object AudioFileScanner {
             val folderItems = mutableListOf<Pair<Long, List<TrackItem>>>()
 
             for (cue in cues) {
-                val parsed = CueParser.parse(cue, forcedCharset = "AUTO", allowLargestFallback = false)
+                ensureActive()
+                val parsed = CueParser.parse(cue) { ref ->
+                    ensureActive()
+                    val matches = byStem[ref.substringBeforeLast('.').lowercase(Locale.ROOT)].orEmpty()
+                    matches.firstOrNull { it.name == ref }
+                        ?: matches.singleOrNull { it.name.equals(ref, ignoreCase = true) }
+                        ?: matches.singleOrNull()
+                }
                 if (parsed.error != null || parsed.tracks.isEmpty()) continue
 
                 val splitsImage = parsed.tracks.any { it.isCueTrack }
                 if (splitsImage) {
                     val validTracks = mutableListOf<TrackItem>()
                     for (t in parsed.tracks) {
+                        ensureActive()
                         if (t.filePath in claimedImagePaths) continue
                         if (t.fileSizeBytes < MIN_RECURSIVE_AUDIO_BYTES) {
                             if (smallCheckedPaths.add(t.filePath)) skippedSmall++
@@ -247,19 +268,22 @@ object AudioFileScanner {
                     }
                     if (validTracks.isNotEmpty()) {
                         validTracks.forEach { claimedImagePaths.add(it.filePath) }
-                        val mtime = validTracks.maxOfOrNull {
+                        val mtime = validTracks.distinctBy { it.filePath }.maxOfOrNull {
+                            ensureActive()
                             runCatching { File(it.filePath).lastModified() }.getOrDefault(0L)
                         } ?: cue.lastModified()
                         folderItems += mtime to validTracks
                     }
                 } else {
                     for (t in parsed.tracks) {
+                        ensureActive()
                         multiFileCueMeta.putIfAbsent(t.filePath, t)
                     }
                 }
             }
 
             for (f in audioFiles) {
+                ensureActive()
                 val path = f.absolutePath
                 if (path in claimedImagePaths) continue
                 val size = runCatching { f.length() }.getOrDefault(0L)
@@ -288,6 +312,7 @@ object AudioFileScanner {
 
             val folderTracks = mutableListOf<TrackItem>()
             for ((_, unitTracks) in orderedUnits) {
+                ensureActive()
                 for (tr in unitTracks) {
                     if (totalTracks >= MAX_RECURSIVE_TRACKS) {
                         capped = true

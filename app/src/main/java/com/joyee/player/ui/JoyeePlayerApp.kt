@@ -176,7 +176,7 @@ fun JoyeePlayerApp(
             val probeCandidates = if (recursive) {
                 enrichedFromCache
                     .filter { !it.metadataLoaded }
-                    .take(AudioFileScanner.MAX_RECURSIVE_EAGER_PROBE)
+                    .take(AudioFileScanner.MAX_EAGER_PROBE)
             } else {
                 enrichedFromCache
             }

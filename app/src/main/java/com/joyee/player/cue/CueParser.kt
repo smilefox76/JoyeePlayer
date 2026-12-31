@@ -26,7 +26,7 @@ object CueParser {
     fun parse(
         cueFile: File,
         forcedCharset: String = "AUTO",
-        allowLargestFallback: Boolean = true
+        resolveForScan: ((String) -> File?)? = null
     ): CueParseResult {
         if (!cueFile.exists() || !cueFile.isFile) {
             return CueParseResult(cueFile, forcedCharset, "", "", emptyList(), "CUE 文件不存在")
@@ -38,7 +38,7 @@ object CueParser {
             return CueParseResult(cueFile, forcedCharset, "", "", emptyList(), "读取失败: ${it.message}")
         }
         val (text, detectedCharset) = decodeBytes(rawBytes, forcedCharset)
-        return parseText(cueFile, text, detectedCharset, allowLargestFallback)
+        return parseText(cueFile, text, detectedCharset, resolveForScan)
     }
 
     private fun decodeBytes(bytes: ByteArray, forcedCharset: String): Pair<String, String> {
@@ -86,7 +86,7 @@ object CueParser {
         cueFile: File,
         content: String,
         charsetName: String,
-        allowLargestFallback: Boolean
+        resolveForScan: ((String) -> File?)?
     ): CueParseResult {
         var albumTitle = ""
         var albumPerformer = ""
@@ -148,6 +148,10 @@ object CueParser {
             return CueParseResult(cueFile, charsetName, albumTitle, albumPerformer, emptyList(), "未在 CUE 中解析到音轨")
         }
 
+        if (resolveForScan != null && rawTracks.distinctBy { it.number }.size != rawTracks.size) {
+            return CueParseResult(cueFile, charsetName, albumTitle, albumPerformer, emptyList(), "CUE 音轨编号重复")
+        }
+
         val parentDir = cueFile.parentFile ?: File("/")
         val resolvedFiles = mutableMapOf<String, File?>()
         val fileSizes = mutableMapOf<String, Long>()
@@ -156,7 +160,8 @@ object CueParser {
         for (i in rawTracks.indices) {
             val rt = rawTracks[i]
             val audioFile = resolvedFiles.getOrPut(rt.fileRef) {
-                resolveAudioFile(parentDir, cueFile, rt.fileRef, allowLargestFallback)
+                if (resolveForScan != null) resolveForScan(rt.fileRef)
+                else resolveAudioFile(parentDir, cueFile, rt.fileRef)
             } ?: continue
             val audioSize = fileSizes.getOrPut(audioFile.absolutePath) {
                 runCatching { audioFile.length() }.getOrDefault(0L)
@@ -210,8 +215,7 @@ object CueParser {
     private fun resolveAudioFile(
         parentDir: File,
         cueFile: File,
-        fileRef: String,
-        allowLargestFallback: Boolean
+        fileRef: String
     ): File? {
         val candidates by lazy {
             parentDir.listFiles().orEmpty().filter { AudioFileScanner.isSupportedAudio(it) }
@@ -233,8 +237,7 @@ object CueParser {
         // If only one audio file exists in folder, use it
         if (candidates.size == 1) return candidates.first()
 
-        // Largest audio file as last resort (disabled during automatic recursive scan to avoid false binding)
-        return if (allowLargestFallback) candidates.maxByOrNull { it.length() } else null
+        return candidates.maxByOrNull { it.length() }
     }
 
     private fun extractQuotedOrFirstArg(s: String): String {

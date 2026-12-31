@@ -296,11 +296,16 @@ class PlayerControllerManager(
     }
 
     private fun scheduleQueueMetadataEnrichment(tracks: List<TrackItem>) {
-        if (tracks.none { !it.metadataLoaded }) return
         queueEnrichJob?.cancel()
+        if (tracks.isEmpty()) return
+        val start = PlaybackStateHolder.state.value.currentIndex.coerceIn(tracks.indices)
+        val window = List(minOf(tracks.size, AudioFileScanner.MAX_EAGER_PROBE)) {
+            tracks[(start + it) % tracks.size]
+        }
+        if (window.all { it.metadataLoaded }) return
         queueEnrichJob = scope.launch {
             val fromCache = withContext(Dispatchers.IO) {
-                repository.enrichTracksFromCache(tracks)
+                repository.enrichTracksFromCache(window)
             }
             val cacheByPath = fromCache.filter { it.metadataLoaded }.associateBy { it.filePath }
             if (cacheByPath.isNotEmpty()) {
@@ -326,29 +331,7 @@ class PlayerControllerManager(
                 val src = updatedByPath[existing.filePath] ?: return@map existing
                 if (existing.metadataLoaded) return@map existing
                 changed = true
-                if (existing.isCueTrack) {
-                    existing.copy(
-                        codecName = src.codecName.ifBlank { existing.codecName },
-                        sampleRate = if (src.sampleRate > 0) src.sampleRate else existing.sampleRate,
-                        channels = if (src.channels > 0) src.channels else existing.channels,
-                        bitsPerSample = if (src.bitsPerSample > 0) src.bitsPerSample else existing.bitsPerSample,
-                        bitRate = if (src.bitRate > 0L) src.bitRate else existing.bitRate,
-                        metadataLoaded = true
-                    )
-                } else {
-                    existing.copy(
-                        title = src.title.ifBlank { existing.title },
-                        artist = src.artist.ifBlank { existing.artist },
-                        album = src.album.ifBlank { existing.album },
-                        durationMs = if (src.durationMs > 0L) src.durationMs else existing.durationMs,
-                        codecName = src.codecName.ifBlank { existing.codecName },
-                        sampleRate = if (src.sampleRate > 0) src.sampleRate else existing.sampleRate,
-                        channels = if (src.channels > 0) src.channels else existing.channels,
-                        bitsPerSample = if (src.bitsPerSample > 0) src.bitsPerSample else existing.bitsPerSample,
-                        bitRate = if (src.bitRate > 0L) src.bitRate else existing.bitRate,
-                        metadataLoaded = true
-                    )
-                }
+                existing.mergeProbedMetadata(src)
             }
             if (!changed) st else st.copy(queue = newQueue)
         }
@@ -435,6 +418,10 @@ class PlayerControllerManager(
                     val pos = mc.currentPosition.coerceAtLeast(0L)
                     val dur = mc.duration.coerceAtLeast(0L)
                     PlaybackStateHolder.updatePosition(pos)
+                    val current = PlaybackStateHolder.state.value.currentTrack
+                    if (current != null && !current.metadataLoaded && queueEnrichJob?.isActive != true) {
+                        scheduleQueueMetadataEnrichment(listOf(current))
+                    }
                     if (dur > 0 && PlaybackStateHolder.state.value.durationMs != dur) {
                         PlaybackStateHolder.update { it.copy(durationMs = dur) }
                     }

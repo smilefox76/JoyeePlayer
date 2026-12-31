@@ -1,6 +1,7 @@
 # JoyeePlayer 设计与架构说明
 
-> 版本基准：`v1.5.3`（`versionName = 1.5.3.<build>`，`versionCode = <build>`，`<build>` 为 Git 提交总数，每次提交自动递增）  
+> 版本基准：`v1.5.3`（`versionName = 1.5.3.<build>`，`versionCode = <build>`，`<build>` 为 Git 提交总数，每次提交自动递增）
+>
 > 目标平台：Android 8.0+（`minSdk = 26`, `targetSdk = 35`, `arm64-v8a`，支持 Android 15 16KB 页对齐）
 
 ---
@@ -96,6 +97,7 @@ JoyeePlayer 是一款**纯离线、轻量、文件夹优先**的 Android 本地�
   - `favorite_folders`：收藏目录路径与显示名。
   - `track_metadata_cache`：以 `file_path` 为主键、校验 `last_modified` 时间戳的持久化元数据缓存表，启用 WAL 模式保证后台批量写入不阻塞前台读取。
 - **异步限流探测与字节预算图像缓存（`AudioFileScanner`）**：
+  - 递归扫描仅按 CUE 的 `FILE` 匹配本目录音频，允许唯一同名文件的扩展名不同。忽略曲号重复的 CUE，不猜测整轨文件。队列从当前曲目起最多预探测 120 首，窗口外的歌曲在切到时按需补齐。
   - 目录打开或歌单加载时，先单次批量查询 `track_metadata_cache` 立即渲染已有标签；对未命中项在 `limitedParallelism(2)` 的后台调度器上分批调用 `probeStreamInfo` 并写入缓存，切目录或切歌单时自动取消旧协程。
   - 三级封面缓存统一改为**按 KB 字节预算**的 `LruCache`（大图封面 `12MB`、列表缩略图 `6MB`、通知栏 JPEG `2MB`），外置 `cover.jpg/folder.jpg` 使用 `BitmapFactory.decodeFile` 流式降采样（并设 `32MB` 文件上限保护）+ 同目录路径缓存 + 无封面负缓存（`noThumbPaths`），杜绝超高分辨率封面撑爆堆内存。
 - **`PreferencesStore`**：持久化上次浏览目录、断点续播索引与进度、播放模式、目录排序方式以及全局字体缩放档位（`FontScaleOption`：小 0.9x / 标准 1.0x / 大 1.1x / 超大 1.2x）。
