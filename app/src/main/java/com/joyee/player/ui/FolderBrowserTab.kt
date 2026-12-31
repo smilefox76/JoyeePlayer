@@ -100,7 +100,11 @@ fun FolderBrowserTab(
         if (audioIndex >= 0) {
             lastHandledLocateNonce = locateRequestNonce
             val targetItemIndex = browseResult.directories.size + browseResult.cueFiles.size + audioIndex
-            listState.animateScrollToItem(targetItemIndex)
+            val layoutInfo = listState.layoutInfo
+            val viewportHeight = layoutInfo.viewportEndOffset - layoutInfo.viewportStartOffset
+            val itemHeight = layoutInfo.visibleItemsInfo.firstOrNull()?.size ?: 140
+            val centerOffset = -((viewportHeight - itemHeight) / 2).coerceAtLeast(0)
+            listState.animateScrollToItem(targetItemIndex, scrollOffset = centerOffset)
         }
     }
     if (!hasStoragePermission) {

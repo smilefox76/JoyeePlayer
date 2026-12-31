@@ -95,7 +95,11 @@ fun PlaylistTab(
         selectedPlaylistId = JoyeeDatabaseHelper.DEFAULT_QUEUE_PLAYLIST_ID
         groupMode = PlaylistGroupMode.FLAT
         if (currentQueueIndex in activeQueue.indices) {
-            flatListState.animateScrollToItem(currentQueueIndex)
+            val layoutInfo = flatListState.layoutInfo
+            val viewportHeight = layoutInfo.viewportEndOffset - layoutInfo.viewportStartOffset
+            val itemHeight = layoutInfo.visibleItemsInfo.firstOrNull()?.size ?: 140
+            val centerOffset = -((viewportHeight - itemHeight) / 2).coerceAtLeast(0)
+            flatListState.animateScrollToItem(currentQueueIndex, scrollOffset = centerOffset)
         }
     }
 

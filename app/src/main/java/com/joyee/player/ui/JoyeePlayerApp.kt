@@ -219,26 +219,22 @@ fun JoyeePlayerApp(
                             expanded = showOverflowMenu,
                             onDismissRequest = { showOverflowMenu = false }
                         ) {
+                            val currentTrackPath = playbackState.currentTrack?.filePath
+                            val canLocateInCurrentTab = when (pagerState.currentPage) {
+                                0 -> currentTrackPath != null &&
+                                    browseResult.audioTracks.any { it.filePath == currentTrackPath }
+                                1 -> currentTrackPath != null &&
+                                    playbackState.currentIndex in playbackState.queue.indices
+                                else -> false
+                            }
                             DropdownMenuItem(
-                                text = { Text("定位当前播放曲目") },
-                                enabled = playbackState.currentTrack != null,
+                                text = { Text("当前播放歌曲") },
+                                enabled = canLocateInCurrentTab,
                                 onClick = {
                                     showOverflowMenu = false
-                                    val playingFile = playbackState.currentTrack?.file ?: return@DropdownMenuItem
                                     when (pagerState.currentPage) {
-                                        1 -> {
-                                            queueLocateNonce++
-                                        }
-                                        else -> {
-                                            val parent = playingFile.parentFile
-                                            if (parent != null && parent.exists()) {
-                                                reloadDirectory(parent)
-                                                folderLocateNonce++
-                                                if (pagerState.currentPage != 0) {
-                                                    scope.launch { pagerState.animateScrollToPage(0) }
-                                                }
-                                            }
-                                        }
+                                        0 -> folderLocateNonce++
+                                        1 -> queueLocateNonce++
                                     }
                                 }
                             )
@@ -247,13 +243,6 @@ fun JoyeePlayerApp(
                                 onClick = {
                                     showOverflowMenu = false
                                     reloadDirectory(currentDir)
-                                }
-                            )
-                            DropdownMenuItem(
-                                text = { Text("返回默认音乐目录") },
-                                onClick = {
-                                    showOverflowMenu = false
-                                    reloadDirectory(AudioFileScanner.defaultRootDir())
                                 }
                             )
                             DropdownMenuItem(
