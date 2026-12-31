@@ -105,7 +105,7 @@ struct DecoderSession {
     }
 
     void appendConvertedFrame(AVFrame* f) {
-        if (!f || f->nb_samples <= 0) return;
+        if (!f || f->nb_samples <= 0 || !f->extended_data || !swr_ctx) return;
 
         // Sync PTS when valid. For codecs like APE where one AVPacket yields dozens of
         // AVFrames sharing the same packet timestamp, keep current_pts_us monotonic.
@@ -127,7 +127,7 @@ struct DecoderSession {
             codec_ctx->sample_rate,
             AV_ROUND_UP
         );
-        if (dst_nb_samples <= 0) return;
+        if (dst_nb_samples <= 0 || dst_nb_samples > 4 * 1024 * 1024) return;
 
         const size_t bytes_per_sample_frame = static_cast<size_t>(out_channels) * 2; // S16
         const size_t old_size = pcm_queue.size();
@@ -288,7 +288,7 @@ Java_com_joyee_player_nativebridge_AudioDecoderBridge_nativeGetLastError(
         JNIEnv* env,
         jobject /* thiz */) {
     std::lock_guard<std::mutex> lock(g_err_mutex);
-    return env->NewStringUTF(g_last_error.c_str());
+    return bytesToJavaString(env, g_last_error);
 }
 
 extern "C" JNIEXPORT jlong JNICALL

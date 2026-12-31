@@ -45,6 +45,7 @@ class JoyeePlaybackService : MediaSessionService() {
 
     override fun onCreate() {
         super.onCreate()
+        DebugLogger.init(applicationContext)
         DebugLogger.i("Service", "JoyeePlaybackService onCreate")
 
         val audioAttributes = AudioAttributes.Builder()

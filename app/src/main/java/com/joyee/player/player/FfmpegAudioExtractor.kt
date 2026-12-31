@@ -53,6 +53,7 @@ class FfmpegAudioExtractor(
     private var streamDurationUs: Long = 0L
     private var lastPtsUs: Long = 0L
     private var totalBytesRead: Long = 0L
+    private var nextProgressLogBytes: Long = 256L * 1024L
 
     private val pcmBuffer = ByteArray(PCM_CHUNK_BYTES)
     private val parsableBuffer = ParsableByteArray(pcmBuffer)
@@ -90,6 +91,13 @@ class FfmpegAudioExtractor(
 
         lastPtsUs = ptsHolder[0]
         totalBytesRead += bytesRead
+        if (totalBytesRead >= nextProgressLogBytes) {
+            DebugLogger.d(
+                "FFmpeg",
+                "Decode progress '${filePath.substringAfterLast('/')}' | pts=${lastPtsUs / 1000}ms | bytes=${totalBytesRead / 1024}KB"
+            )
+            nextProgressLogBytes += if (totalBytesRead < 2L * 1024L * 1024L) 256L * 1024L else 2L * 1024L * 1024L
+        }
 
         parsableBuffer.reset(pcmBuffer, bytesRead)
         val out = trackOutput ?: return Extractor.RESULT_END_OF_INPUT
@@ -144,6 +152,7 @@ class FfmpegAudioExtractor(
         streamDurationUs = info.durationUs
         lastPtsUs = 0L
         totalBytesRead = 0L
+        nextProgressLogBytes = 256L * 1024L
 
         val specText = buildString {
             append(info.codecName.uppercase())
