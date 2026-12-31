@@ -14,7 +14,7 @@
 
 1. 推送代码至 GitHub 仓库的 `main` 分支，自动触发 `.github/workflows/build-apk.yml`。
 2. 如需 Release APK 支持长期直接覆盖安装（不丢歌单与设置），在仓库 **Settings → Secrets and variables → Actions → Repository secrets** 中配置 4 个 Secret：`KEYSTORE_BASE64`、`KEYSTORE_PASSWORD`、`KEY_ALIAS`、`KEY_PASSWORD`（同时支持 `.p12` / `.jks`，未配置时自动回退为 debug 签名）。
-3. 构建完成后在 **Actions → Artifacts** 中下载 `JoyeePlayer-release-apk`（或 `JoyeePlayer-debug-apk`）安装使用；CI 日志会自动打印 `apksigner` 证书指纹便于核对。
+3. 构建完成后在 **Actions → Artifacts** 中下载 `JoyeePlayer-<版本号>-release-apk`（或 `-debug-apk`），版本号形如 `1.5.2.35`，末位为随每次提交自动递增的 build 号，下载后安装使用；CI 日志会自动打印 `apksigner` 证书指纹便于核对。
 
 ## 设计文档
 

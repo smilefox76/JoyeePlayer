@@ -17,6 +17,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # build number is the total commit count
 
       - name: Set up JDK 17
         uses: actions/setup-java@v5
@@ -91,16 +93,28 @@ jobs:
             ls -lh "$APK_PATH"
           done
 
+      - name: Add version to APK file names
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          AAPT2="$SDK_ROOT/build-tools/35.0.0/aapt2"
+          VERSION=$("$AAPT2" dump badging app/build/outputs/apk/release/app-release.apk \
+            | sed -n "s/^package:.* versionName='\([^']*\)'.*/\1/p")
+          test -n "$VERSION"
+          echo "APP_VERSION=$VERSION" >> "$GITHUB_ENV"
+          mkdir -p dist
+          cp app/build/outputs/apk/debug/app-debug.apk "dist/JoyeePlayer-$VERSION-debug.apk"
+          cp app/build/outputs/apk/release/app-release.apk "dist/JoyeePlayer-$VERSION-release.apk"
+
       - name: Upload JoyeePlayer Debug APK
         uses: actions/upload-artifact@v4
         with:
-          name: JoyeePlayer-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: JoyeePlayer-${{ env.APP_VERSION }}-debug-apk
+          path: dist/JoyeePlayer-${{ env.APP_VERSION }}-debug.apk
           if-no-files-found: error
 
       - name: Upload JoyeePlayer Release APK
         uses: actions/upload-artifact@v4
         with:
-          name: JoyeePlayer-release-apk
-          path: app/build/outputs/apk/release/app-release.apk
+          name: JoyeePlayer-${{ env.APP_VERSION }}-release-apk
+          path: dist/JoyeePlayer-${{ env.APP_VERSION }}-release.apk
           if-no-files-found: error

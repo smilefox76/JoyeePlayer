@@ -1,6 +1,6 @@
 # JoyeePlayer 设计与架构说明
 
-> 版本基准：`v1.5.2`（`versionCode = 5`, `versionName = 1.5.2`）  
+> 版本基准：`v1.5.2`（`versionName = 1.5.2.<build>`，`versionCode = <build>`，`<build>` 为 Git 提交总数，每次提交自动递增）  
 > 目标平台：Android 8.0+（`minSdk = 26`, `targetSdk = 35`, `arm64-v8a`，支持 Android 15 16KB 页对齐）
 
 ---

@@ -4,6 +4,17 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
+fun git(vararg args: String): String = providers.exec {
+    workingDir = rootDir
+    commandLine("git", *args)
+}.standardOutput.asText.get().trim()
+
+// Build number = total commit count, so every commit gets a new, increasing number.
+check(git("rev-parse", "--is-shallow-repository") == "false") {
+    "Shallow clone: the build number needs full git history (run 'git fetch --unshallow')."
+}
+val buildNumber = git("rev-list", "--count", "HEAD").toInt()
+
 android {
     namespace = "com.joyee.player"
     compileSdk = 35
@@ -13,8 +24,8 @@ android {
         applicationId = "com.joyee.player"
         minSdk = 26
         targetSdk = 35
-        versionCode = 5
-        versionName = "1.5.2"
+        versionCode = buildNumber
+        versionName = "1.5.2.$buildNumber"
 
         ndk {
             abiFilters += listOf("arm64-v8a")
