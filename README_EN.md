@@ -16,6 +16,7 @@ The app uses Kotlin and Jetpack Compose for the interface, AndroidX Media3 for p
 - Embedded artwork and cover thumbnails
 - Headphone controls and lock-screen or notification media controls
 - Resume playback, repeat and shuffle modes, and a sleep timer
+- English and Simplified Chinese UI, with an in-app language selector and system-default option
 - Track properties and audio format information
 - Persistent SQLite metadata cache and crash/session diagnostics
 - Material 3 interface with light and dark themes
@@ -33,7 +34,7 @@ The app is organized into one Gradle module, `:app`.
 - `PlayerControllerManager` connects the UI to `MediaController` and manages queue operations and resume state.
 - `AudioFileScanner` discovers audio files and CUE sheets, retrieves metadata, and manages cover caching.
 - `PlaylistRepository` persists playlists, favorite folders, and metadata in SQLite.
-- `PreferencesStore` stores the last folder, playback position, sorting, playback mode, and font scale.
+- `PreferencesStore` stores the last folder, playback position, sorting, playback mode, font scale, and preferred language.
 - `CueParser` and `LrcLyricProvider` provide CUE track splitting and synchronized lyrics.
 - `AudioDecoderBridge` is the Kotlin interface for the native FFmpeg decoder.
 

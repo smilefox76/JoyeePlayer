@@ -10,6 +10,8 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -69,9 +71,10 @@ import com.joyee.player.data.FolderSortOrder
 import com.joyee.player.data.PlaylistRepository
 import com.joyee.player.model.TrackItem
 import com.joyee.player.storage.FolderBrowseResult
+import com.joyee.player.storage.FolderBrowseError
 import java.io.File
 
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 fun FolderBrowserTab(
     hasStoragePermission: Boolean,
@@ -164,17 +167,17 @@ fun FolderBrowserTab(
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Text(
-                        text = "需要本地存储访问权限",
+                        text = stringResource(R.string.folder_permission_title),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "为了自由浏览并播放任意文件夹中的 APE / FLAC / WAV / DSD 等无损音频，请授予「所有文件访问权限」。应用完全离线，无联网权限。",
+                        text = stringResource(R.string.folder_permission_body),
                         style = MaterialTheme.typography.bodyMedium,
                         textAlign = TextAlign.Center
                     )
                     Button(onClick = onRequestStoragePermission) {
-                        Text("去授权")
+                        Text(stringResource(R.string.folder_grant_access))
                     }
                 }
             }
@@ -206,11 +209,11 @@ fun FolderBrowserTab(
                         selectedIds = emptySet()
                     }
                 ) {
-                    Icon(Icons.Default.Close, contentDescription = "退出多选")
+                    Icon(Icons.Default.Close, contentDescription = stringResource(R.string.selection_exit))
                 }
                 Text(
-                    text = "已选 ${selectedTracks.size} / ${browseResult.audioTracks.size} 首",
-                    style = MaterialTheme.typography.titleSmall,
+                    text = stringResource(R.string.selection_count, selectedTracks.size, browseResult.audioTracks.size),
+                    style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -218,7 +221,7 @@ fun FolderBrowserTab(
                 )
                 if (selectedTracks.size == 1) {
                     TextButton(onClick = { onShowProperties(selectedTracks.first()) }) {
-                        Text("属性")
+                        Text(stringResource(R.string.properties))
                     }
                 }
                 TextButton(
@@ -230,18 +233,24 @@ fun FolderBrowserTab(
                         }
                     }
                 ) {
-                    Text(if (allSelected) "取消全选" else "全选")
+                    Text(stringResource(if (allSelected) R.string.clear_selection_short else R.string.select_all_short))
                 }
             }
         } else {
             val statusSummary = when {
-                browseResult.isScanning -> "正在递归扫描子目录..."
-                browseResult.isRecursive -> buildString {
-                    append("递归展开 · ${browseResult.audioTracks.size} 首")
-                    if (browseResult.recursiveCapped) append("（已达上限）")
-                    if (browseResult.skippedSmallFiles > 0) append(" · 略过 ${browseResult.skippedSmallFiles} 个小文件")
-                }
-                else -> "${browseResult.directories.size} 个文件夹 · ${browseResult.audioTracks.size} 首歌曲"
+                browseResult.isScanning -> stringResource(R.string.selection_recursive_scanning)
+                browseResult.isRecursive -> listOfNotNull(
+                    stringResource(R.string.selection_recursive, browseResult.audioTracks.size),
+                    if (browseResult.recursiveCapped) stringResource(R.string.selection_recursive_capped) else null,
+                    if (browseResult.skippedSmallFiles > 0) {
+                        stringResource(R.string.selection_skipped_small, browseResult.skippedSmallFiles)
+                    } else null
+                ).joinToString(" · ")
+                else -> stringResource(
+                    R.string.selection_summary,
+                    browseResult.directories.size,
+                    browseResult.audioTracks.size
+                )
             }
             val canToggleRecursive = browseResult.isRecursive ||
                 browseResult.isScanning ||
@@ -256,7 +265,7 @@ fun FolderBrowserTab(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 IconButton(onClick = onGoUp) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回上级")
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back_to_parent))
                 }
                 Text(
                     text = statusSummary,
@@ -279,7 +288,7 @@ fun FolderBrowserTab(
                         ) {
                             Icon(
                                 imageVector = Icons.Default.AccountTree,
-                                contentDescription = "退出递归展开",
+                                contentDescription = stringResource(R.string.exit_recursive),
                                 tint = MaterialTheme.colorScheme.onPrimaryContainer,
                                 modifier = Modifier.padding(6.dp)
                             )
@@ -287,7 +296,7 @@ fun FolderBrowserTab(
                     } else {
                         Icon(
                             imageVector = Icons.Default.AccountTree,
-                            contentDescription = "递归展开子目录所有音乐"
+                            contentDescription = stringResource(R.string.recursive_all_music)
                         )
                     }
                 }
@@ -298,7 +307,7 @@ fun FolderBrowserTab(
                     },
                     enabled = !browseResult.isScanning && browseResult.audioTracks.isNotEmpty()
                 ) {
-                    Icon(Icons.Default.Checklist, contentDescription = "多选歌曲")
+                    Icon(Icons.Default.Checklist, contentDescription = stringResource(R.string.multiselect_tracks))
                 }
                 IconButton(onClick = onCycleSortOrder) {
                     Icon(
@@ -309,7 +318,7 @@ fun FolderBrowserTab(
                 IconButton(onClick = onToggleFavorite) {
                     Icon(
                         imageVector = if (isFavorite) Icons.Default.Star else Icons.Default.StarBorder,
-                        contentDescription = "收藏当前目录",
+                        contentDescription = stringResource(R.string.favorite_current_directory),
                         tint = if (isFavorite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
@@ -319,7 +328,13 @@ fun FolderBrowserTab(
 
         if (browseResult.error != null) {
             Text(
-                text = browseResult.error,
+                text = when (browseResult.error) {
+                    FolderBrowseError.DIRECTORY_MISSING ->
+                        stringResource(R.string.folder_error_missing, browseResult.errorPath.orEmpty())
+                    FolderBrowseError.DIRECTORY_UNREADABLE ->
+                        stringResource(R.string.folder_error_unreadable)
+                    null -> ""
+                },
                 color = MaterialTheme.colorScheme.error,
                 modifier = Modifier
                     .weight(1f)
@@ -338,7 +353,7 @@ fun FolderBrowserTab(
                 ) {
                     CircularProgressIndicator(modifier = Modifier.size(32.dp), strokeWidth = 3.dp)
                     Text(
-                        text = "正在扫描子目录与 CUE 分轨（最多 8 层）...",
+                        text = stringResource(R.string.folder_recursive_scanning),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -353,14 +368,14 @@ fun FolderBrowserTab(
                 contentAlignment = Alignment.Center
             ) {
                 val emptyText = if (browseResult.isRecursive) {
-                    buildString {
-                        append("子目录中未找到可播放的音频文件")
-                        if (browseResult.skippedSmallFiles > 0) {
-                            append("\n（已过滤 ${browseResult.skippedSmallFiles} 个小于 256 KB 的小文件）")
-                        }
+                    val noTracks = stringResource(R.string.folder_recursive_empty)
+                    if (browseResult.skippedSmallFiles > 0) {
+                        "$noTracks\n${stringResource(R.string.folder_filtered_small_files, browseResult.skippedSmallFiles)}"
+                    } else {
+                        noTracks
                     }
                 } else {
-                    "当前目录没有子文件夹或支持的音频文件"
+                    stringResource(R.string.folder_empty)
                 }
                 Text(
                     text = emptyText,
@@ -424,7 +439,7 @@ fun FolderBrowserTab(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "CUE 分轨专辑 · 点击展开播放",
+                                text = stringResource(R.string.cue_album_expand),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.tertiary
                             )
@@ -536,12 +551,12 @@ fun FolderBrowserTab(
                 color = MaterialTheme.colorScheme.surfaceVariant,
                 tonalElevation = 3.dp
             ) {
-                Row(
+                FlowRow(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 8.dp, vertical = 4.dp),
                     horizontalArrangement = Arrangement.SpaceEvenly,
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalArrangement = Arrangement.Center
                 ) {
                     TextButton(
                         onClick = { showBatchPlaylistDialog = true },
@@ -549,14 +564,14 @@ fun FolderBrowserTab(
                     ) {
                         Icon(Icons.Default.PlaylistAdd, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text("加入歌单")
+                        Text(stringResource(R.string.folder_add_to_playlist), maxLines = 1)
                     }
                     TextButton(
                         onClick = {
                             val added = onAppendToQueue(selectedTracks)
                             Toast.makeText(
                                 context,
-                                queueAppendMessage(added, selectedTracks.size),
+                                queueAppendMessage(context, added, selectedTracks.size),
                                 Toast.LENGTH_SHORT
                             ).show()
                             if (added >= 0) {
@@ -568,7 +583,7 @@ fun FolderBrowserTab(
                     ) {
                         Icon(Icons.AutoMirrored.Filled.QueueMusic, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text("加入队列")
+                        Text(stringResource(R.string.folder_add_to_queue), maxLines = 1)
                     }
                     TextButton(
                         onClick = {
@@ -580,7 +595,7 @@ fun FolderBrowserTab(
                     ) {
                         Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text("立即播放")
+                        Text(stringResource(R.string.folder_play_now), maxLines = 1)
                     }
                 }
             }

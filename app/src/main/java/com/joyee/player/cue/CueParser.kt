@@ -16,8 +16,22 @@ data class CueParseResult(
     val albumTitle: String,
     val albumPerformer: String,
     val tracks: List<TrackItem>,
-    val error: String? = null
+    val error: CueParseError? = null
 )
+
+data class CueParseError(
+    val type: Type,
+    val detail: String? = null
+) {
+    enum class Type {
+        FILE_MISSING,
+        FILE_TOO_LARGE,
+        READ_FAILED,
+        NO_TRACKS,
+        DUPLICATE_TRACK_NUMBERS,
+        AUDIO_FILE_NOT_FOUND
+    }
+}
 
 object CueParser {
     private const val MAX_CUE_BYTES = 2L * 1024L * 1024L
@@ -29,13 +43,13 @@ object CueParser {
         resolveForScan: ((String) -> File?)? = null
     ): CueParseResult {
         if (!cueFile.exists() || !cueFile.isFile) {
-            return CueParseResult(cueFile, forcedCharset, "", "", emptyList(), "CUE 文件不存在")
+            return CueParseResult(cueFile, forcedCharset, "", "", emptyList(), CueParseError(CueParseError.Type.FILE_MISSING))
         }
         if (cueFile.length() > MAX_CUE_BYTES) {
-            return CueParseResult(cueFile, forcedCharset, "", "", emptyList(), "CUE 文件过大（超过 2MB）")
+            return CueParseResult(cueFile, forcedCharset, "", "", emptyList(), CueParseError(CueParseError.Type.FILE_TOO_LARGE))
         }
         val rawBytes = runCatching { cueFile.readBytes() }.getOrElse {
-            return CueParseResult(cueFile, forcedCharset, "", "", emptyList(), "读取失败: ${it.message}")
+            return CueParseResult(cueFile, forcedCharset, "", "", emptyList(), CueParseError(CueParseError.Type.READ_FAILED, it.message))
         }
         val (text, detectedCharset) = decodeBytes(rawBytes, forcedCharset)
         return parseText(cueFile, text, detectedCharset, resolveForScan)
@@ -145,11 +159,25 @@ object CueParser {
         }
 
         if (rawTracks.isEmpty()) {
-            return CueParseResult(cueFile, charsetName, albumTitle, albumPerformer, emptyList(), "未在 CUE 中解析到音轨")
+            return CueParseResult(
+                cueFile,
+                charsetName,
+                albumTitle,
+                albumPerformer,
+                emptyList(),
+                CueParseError(CueParseError.Type.NO_TRACKS)
+            )
         }
 
         if (resolveForScan != null && rawTracks.distinctBy { it.number }.size != rawTracks.size) {
-            return CueParseResult(cueFile, charsetName, albumTitle, albumPerformer, emptyList(), "CUE 音轨编号重复")
+            return CueParseResult(
+                cueFile,
+                charsetName,
+                albumTitle,
+                albumPerformer,
+                emptyList(),
+                CueParseError(CueParseError.Type.DUPLICATE_TRACK_NUMBERS)
+            )
         }
 
         val parentDir = cueFile.parentFile ?: File("/")
@@ -201,7 +229,7 @@ object CueParser {
                 albumTitle,
                 albumPerformer,
                 emptyList(),
-                "未找到 CUE 对应的音频文件: $currentFileRef"
+                CueParseError(CueParseError.Type.AUDIO_FILE_NOT_FOUND, currentFileRef)
             )
         }
 

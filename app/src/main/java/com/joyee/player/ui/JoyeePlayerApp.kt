@@ -263,7 +263,7 @@ fun JoyeePlayerApp(
 
                     if (sleepTimerState.active) {
                         val badgeText = when {
-                            sleepTimerState.waitingForScreenOff -> "息屏"
+                            sleepTimerState.waitingForScreenOff -> stringResource(R.string.sleep_timer_screen_off)
                             sleepTimerState.remainingSeconds >= 60L ->
                                 "${(sleepTimerState.remainingSeconds + 59L) / 60L}m"
                             else -> "${sleepTimerState.remainingSeconds.coerceAtLeast(1L)}s"
@@ -312,7 +312,7 @@ fun JoyeePlayerApp(
 
                     if (BuildConfig.ENABLE_DEBUG_CONSOLE) {
                         IconButton(onClick = { showDebugDialog = true }) {
-                            Icon(Icons.Default.BugReport, contentDescription = "打开 Debug 日志")
+                            Icon(Icons.Default.BugReport, contentDescription = stringResource(R.string.debug_open))
                         }
                     }
 

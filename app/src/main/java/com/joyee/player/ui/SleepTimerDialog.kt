@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
@@ -28,7 +29,6 @@ import androidx.compose.ui.unit.dp
 import com.joyee.player.R
 import com.joyee.player.player.SleepTimerManager
 import com.joyee.player.player.SleepTimerMode
-import java.util.Locale
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -39,11 +39,14 @@ fun SleepTimerDialog(
     val state by SleepTimerManager.state.collectAsState()
     var selectedMode by remember { mutableStateOf(state.mode) }
     var customMinutesText by remember { mutableStateOf("45") }
+    val customMinutes = customMinutesText.toIntOrNull()
+    val validCustomMinutes = customMinutes?.takeIf { it in 1..600 }
+    val isCustomMinutesValid = validCustomMinutes != null
     val presets = listOf(15, 30, 60, 90, 120)
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("睡眠定时", fontWeight = FontWeight.Bold) },
+        title = { Text(stringResource(R.string.sleep_timer_title), fontWeight = FontWeight.Bold) },
         text = {
             Column(
                 modifier = Modifier.fillMaxWidth(),
@@ -51,11 +54,11 @@ fun SleepTimerDialog(
             ) {
                 if (state.active) {
                     val statusText = if (state.waitingForScreenOff) {
-                        "已就绪：息屏后倒计时 ${state.configuredMinutes} 分钟暂停播放"
+                        context.getString(R.string.sleep_timer_ready, state.configuredMinutes)
                     } else {
                         val m = state.remainingSeconds / 60L
                         val s = state.remainingSeconds % 60L
-                        String.format(Locale.US, "倒计时中：%02d:%02d 后暂停播放", m, s)
+                        context.getString(R.string.sleep_timer_countdown, m, s)
                     }
                     Text(
                         text = statusText,
@@ -65,7 +68,7 @@ fun SleepTimerDialog(
                     )
                 }
 
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     SleepTimerMode.entries.forEach { mode ->
                         FilterChip(
                             selected = selectedMode == mode,
@@ -83,7 +86,7 @@ fun SleepTimerDialog(
                                 SleepTimerManager.start(context, min, selectedMode)
                                 onDismiss()
                             },
-                            label = { Text("${min} 分钟") }
+                            label = { Text(stringResource(R.string.sleep_timer_preset, min)) }
                         )
                     }
                 }
@@ -91,35 +94,46 @@ fun SleepTimerDialog(
                 OutlinedTextField(
                     value = customMinutesText,
                     onValueChange = { s -> customMinutesText = s.filter { it.isDigit() }.take(3) },
-                    label = { Text("自定义分钟 (1~600)") },
+                    label = { Text(stringResource(R.string.sleep_timer_custom_minutes)) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth(),
+                    isError = customMinutesText.isNotEmpty() && !isCustomMinutesValid,
+                    supportingText = if (customMinutesText.isNotEmpty() && !isCustomMinutesValid) {
+                        {
+                            Text(
+                                stringResource(R.string.sleep_timer_custom_invalid),
+                                modifier = Modifier.padding(top = 2.dp)
+                            )
+                        }
+                    } else {
+                        null
+                    }
                 )
             }
         },
         confirmButton = {
             TextButton(
                 onClick = {
-                    val mins = customMinutesText.toIntOrNull()
-                    if (mins != null && mins > 0) {
-                        SleepTimerManager.start(context, mins, selectedMode)
+                    validCustomMinutes?.let { minutes ->
+                        SleepTimerManager.start(context, minutes, selectedMode)
                         onDismiss()
                     }
-                }
+                },
+                enabled = isCustomMinutesValid
             ) {
-                Text("启动自定义")
+                Text(stringResource(R.string.sleep_timer_start))
             }
         },
         dismissButton = {
-            Row {
+            FlowRow(horizontalArrangement = Arrangement.End) {
                 if (state.active) {
                     TextButton(onClick = {
                         SleepTimerManager.cancel()
                         onDismiss()
-                    }) { Text("取消定时") }
+                    }) { Text(stringResource(R.string.sleep_timer_cancel_button)) }
                 }
-                TextButton(onClick = onDismiss) { Text("关闭") }
+                TextButton(onClick = onDismiss) { Text(stringResource(R.string.sleep_timer_close)) }
             }
         }
     )

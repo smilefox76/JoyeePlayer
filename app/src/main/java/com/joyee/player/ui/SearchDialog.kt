@@ -21,8 +21,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.joyee.player.R
 import com.joyee.player.model.TrackItem
 import com.joyee.player.storage.AudioFileScanner
 import kotlinx.coroutines.delay
@@ -53,7 +55,7 @@ fun SearchDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("本地搜索 (${searchRootDir.name})") },
+        title = { Text(stringResource(R.string.local_search_title, searchRootDir.name), maxLines = 2, overflow = TextOverflow.Ellipsis) },
         text = {
             Column(
                 modifier = Modifier.fillMaxWidth(),
@@ -64,16 +66,16 @@ fun SearchDialog(
                     onValueChange = { query = it },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
-                    label = { Text("输入歌名或文件名关键词") }
+                    label = { Text(stringResource(R.string.search_hint)) }
                 )
 
                 if (searching) {
-                    Text("正在扫描子目录...", style = MaterialTheme.typography.bodySmall)
+                    Text(stringResource(R.string.search_scanning), style = MaterialTheme.typography.bodySmall)
                 } else if (query.isNotBlank() && results.isEmpty()) {
-                    Text("未找到匹配的音频文件", style = MaterialTheme.typography.bodySmall)
+                    Text(stringResource(R.string.search_no_results), style = MaterialTheme.typography.bodySmall)
                 } else if (results.isNotEmpty()) {
                     Text(
-                        text = "找到 ${results.size} 首歌曲（点击播放）",
+                        text = stringResource(R.string.search_results_count, results.size),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.primary
                     )
@@ -118,12 +120,12 @@ fun SearchDialog(
                     onAppendResults(results)
                     onDismiss()
                 }) {
-                    Text("全部追加到队列")
+                    Text(stringResource(R.string.append_all_to_queue))
                 }
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("关闭") }
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.close)) }
         }
     )
 }

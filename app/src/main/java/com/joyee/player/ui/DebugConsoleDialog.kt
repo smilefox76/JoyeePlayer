@@ -7,6 +7,8 @@ import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -28,6 +30,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -35,8 +38,10 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.joyee.player.debug.DebugLogger
+import com.joyee.player.R
 import com.joyee.player.nativebridge.AudioDecoderBridge
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DebugConsoleDialog(onDismiss: () -> Unit) {
     val context = LocalContext.current
@@ -62,17 +67,17 @@ fun DebugConsoleDialog(onDismiss: () -> Unit) {
             tonalElevation = 6.dp
         ) {
             Column(modifier = Modifier.padding(12.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
                     Text(
-                        text = "Debug 日志 (${logs.size})",
+                        text = stringResource(R.string.debug_logs_title, logs.size),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold
                     )
-                    Row {
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End,
+                        verticalArrangement = Arrangement.Center
+                    ) {
                         TextButton(onClick = {
                             val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                             val fullText = buildString {
@@ -82,15 +87,19 @@ fun DebugConsoleDialog(onDismiss: () -> Unit) {
                                 append(DebugLogger.dumpText())
                             }
                             cm.setPrimaryClip(ClipData.newPlainText("JoyeePlayer Debug Logs", fullText))
-                            Toast.makeText(context, "已复制全部日志", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(
+                                context,
+                                context.getString(R.string.logs_copied),
+                                Toast.LENGTH_SHORT
+                            ).show()
                         }) {
-                            Text("复制")
+                            Text(stringResource(R.string.debug_copy_all))
                         }
                         TextButton(onClick = { DebugLogger.clear() }) {
-                            Text("清空")
+                            Text(stringResource(R.string.debug_clear))
                         }
                         TextButton(onClick = onDismiss) {
-                            Text("关闭")
+                            Text(stringResource(R.string.close))
                         }
                     }
                 }

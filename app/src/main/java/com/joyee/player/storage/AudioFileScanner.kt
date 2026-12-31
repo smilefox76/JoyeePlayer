@@ -30,8 +30,14 @@ data class FolderBrowseResult(
     val isScanning: Boolean = false,
     val recursiveCapped: Boolean = false,
     val skippedSmallFiles: Int = 0,
-    val error: String? = null
+    val error: FolderBrowseError? = null,
+    val errorPath: String? = null
 )
+
+enum class FolderBrowseError {
+    DIRECTORY_MISSING,
+    DIRECTORY_UNREADABLE
+}
 
 object AudioFileScanner {
     val supportedExtensions: Set<String> = setOf(
@@ -106,7 +112,8 @@ object AudioFileScanner {
                 directories = emptyList(),
                 cueFiles = emptyList(),
                 audioTracks = emptyList(),
-                error = "目录不存在: ${dir.absolutePath}"
+                error = FolderBrowseError.DIRECTORY_MISSING,
+                errorPath = dir.absolutePath
             )
         }
         val children = dir.listFiles()
@@ -115,7 +122,7 @@ object AudioFileScanner {
                 directories = emptyList(),
                 cueFiles = emptyList(),
                 audioTracks = emptyList(),
-                error = "无法读取目录（请确认已授予文件访问权限）"
+                error = FolderBrowseError.DIRECTORY_UNREADABLE
             )
 
         val dirComparator = fileComparator(sortOrder)
@@ -170,7 +177,8 @@ object AudioFileScanner {
                 cueFiles = emptyList(),
                 audioTracks = emptyList(),
                 isRecursive = true,
-                error = "目录不存在: ${rootDir.absolutePath}"
+                error = FolderBrowseError.DIRECTORY_MISSING,
+                errorPath = rootDir.absolutePath
             )
         }
         val rootChildren = rootDir.listFiles()
@@ -180,7 +188,7 @@ object AudioFileScanner {
                 cueFiles = emptyList(),
                 audioTracks = emptyList(),
                 isRecursive = true,
-                error = "无法读取目录（请确认已授予文件访问权限）"
+                error = FolderBrowseError.DIRECTORY_UNREADABLE
             )
 
         val rootPrefix = rootDir.absolutePath.trimEnd('/', '\\') + File.separator

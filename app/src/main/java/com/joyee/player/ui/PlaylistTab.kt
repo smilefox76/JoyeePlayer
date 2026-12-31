@@ -11,6 +11,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -84,7 +86,7 @@ private enum class PlaylistGroupMode(@StringRes val labelRes: Int) {
     BY_ALBUM(R.string.group_album)
 }
 
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 fun PlaylistTab(
     activeQueue: List<TrackItem>,
@@ -208,7 +210,7 @@ fun PlaylistTab(
         selectedIndices = emptySet()
         if (isDefaultQueue) {
             onRemoveQueueIndices(indices)
-            Toast.makeText(context, "已从播放队列移除 $count 首", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, context.getString(R.string.toast_removed_from_queue, count), Toast.LENGTH_SHORT).show()
         } else {
             val playlistId = selectedPlaylistId
             scope.launch {
@@ -217,7 +219,7 @@ fun PlaylistTab(
                 }
                 if (selectedPlaylistId == playlistId) customTracks = remaining
                 refreshPlaylists()
-                Toast.makeText(context, "已从歌单移除 $count 首", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, context.getString(R.string.toast_removed_from_playlist, count), Toast.LENGTH_SHORT).show()
             }
         }
     }
@@ -234,16 +236,21 @@ fun PlaylistTab(
         ) {
             playlists.forEach { pl ->
                 val count = if (pl.id == JoyeeDatabaseHelper.DEFAULT_QUEUE_PLAYLIST_ID) activeQueue.size else pl.trackCount
+                val playlistName = if (pl.id == JoyeeDatabaseHelper.DEFAULT_QUEUE_PLAYLIST_ID) {
+                    stringResource(R.string.current_play_queue)
+                } else {
+                    pl.name
+                }
                 FilterChip(
                     selected = pl.id == selectedPlaylistId,
                     onClick = { selectedPlaylistId = pl.id },
-                    label = { Text("${pl.name} ($count)") }
+                    label = { Text("$playlistName ($count)") }
                 )
             }
             FilterChip(
                 selected = false,
                 onClick = { showCreateDialog = true },
-                label = { Text("新建") },
+                label = { Text(stringResource(R.string.playlist_create)) },
                 leadingIcon = { Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp)) }
             )
         }
@@ -269,11 +276,11 @@ fun PlaylistTab(
                         selectedIndices = emptySet()
                     }
                 ) {
-                    Icon(Icons.Default.Close, contentDescription = "退出多选")
+                    Icon(Icons.Default.Close, contentDescription = stringResource(R.string.selection_exit))
                 }
                 Text(
-                    text = "已选 ${validSelectedIndices.size} / ${displayTracks.size} 首",
-                    style = MaterialTheme.typography.titleSmall,
+                    text = stringResource(R.string.selection_count, validSelectedIndices.size, displayTracks.size),
+                    style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -288,7 +295,7 @@ fun PlaylistTab(
                         }
                     }
                 ) {
-                    Text(if (allSelected) "取消全选" else "全选")
+                    Text(stringResource(if (allSelected) R.string.clear_selection else R.string.select_all))
                 }
             }
         }
@@ -320,24 +327,24 @@ fun PlaylistTab(
                         selectedIndices = emptySet()
                     }
                 ) {
-                    Icon(Icons.Default.Checklist, contentDescription = "多选曲目")
+                    Icon(Icons.Default.Checklist, contentDescription = stringResource(R.string.playlist_select_tracks))
                 }
             }
             if (!selectionMode && !isDefaultQueue && selectedMeta != null) {
                 if (displayTracks.isNotEmpty()) {
                     IconButton(onClick = { onPlayTracks(displayTracks, 0) }) {
-                        Icon(Icons.Default.PlayArrow, contentDescription = "播放此列表")
+                        Icon(Icons.Default.PlayArrow, contentDescription = stringResource(R.string.playlist_play))
                     }
                 }
                 var plMenu by remember { mutableStateOf(false) }
                 Box {
                     IconButton(onClick = { plMenu = true }) {
-                        Icon(Icons.Default.MoreVert, contentDescription = "列表管理")
+                        Icon(Icons.Default.MoreVert, contentDescription = stringResource(R.string.playlist_manage))
                     }
                     DropdownMenu(expanded = plMenu, onDismissRequest = { plMenu = false }) {
                         if (displayTracks.isNotEmpty()) {
                             DropdownMenuItem(
-                                text = { Text("多选曲目") },
+                                text = { Text(stringResource(R.string.playlist_select_tracks)) },
                                 onClick = {
                                     plMenu = false
                                     selectionMode = true
@@ -345,7 +352,7 @@ fun PlaylistTab(
                                 }
                             )
                             DropdownMenuItem(
-                                text = { Text("追加到当前播放队列") },
+                                text = { Text(stringResource(R.string.playlist_append_queue)) },
                                 onClick = {
                                     plMenu = false
                                     onAppendTracksToQueue(displayTracks)
@@ -353,14 +360,14 @@ fun PlaylistTab(
                             )
                         }
                         DropdownMenuItem(
-                            text = { Text("重命名列表") },
+                            text = { Text(stringResource(R.string.rename_playlist)) },
                             onClick = {
                                 plMenu = false
                                 renameTarget = selectedMeta
                             }
                         )
                         DropdownMenuItem(
-                            text = { Text("删除此列表") },
+                            text = { Text(stringResource(R.string.playlist_delete_confirm)) },
                             onClick = {
                                 plMenu = false
                                 scope.launch {
@@ -392,7 +399,7 @@ fun PlaylistTab(
                     )
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        text = if (isDefaultQueue) "播放队列为空，请在文件夹中点选歌曲" else "该播放列表暂无曲目",
+                        text = stringResource(if (isDefaultQueue) R.string.playlist_queue_empty else R.string.playlist_empty),
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
@@ -480,8 +487,8 @@ fun PlaylistTab(
                 for (entry in displayTracks.withIndex()) {
                     val tr = entry.value
                     val key = when (groupMode) {
-                        PlaylistGroupMode.BY_ARTIST -> tr.artist.ifBlank { "未知歌手" }
-                        PlaylistGroupMode.BY_ALBUM -> tr.album.ifBlank { "未知专辑" }
+                        PlaylistGroupMode.BY_ARTIST -> tr.artist.ifBlank { context.getString(R.string.unknown_artist) }
+                        PlaylistGroupMode.BY_ALBUM -> tr.album.ifBlank { context.getString(R.string.unknown_album) }
                         PlaylistGroupMode.FLAT -> ""
                     }
                     map.getOrPut(key) { mutableListOf() }.add(entry)
@@ -564,7 +571,7 @@ fun PlaylistTab(
                                     onClick = { onPlayTracks(groupTracks.map { it.value }, 0) },
                                     modifier = Modifier.size(32.dp)
                                 ) {
-                                    Icon(Icons.Default.PlayArrow, contentDescription = "播放该分组")
+                                    Icon(Icons.Default.PlayArrow, contentDescription = stringResource(R.string.play_group))
                                 }
                             }
                         }
@@ -650,12 +657,12 @@ fun PlaylistTab(
                 color = MaterialTheme.colorScheme.surfaceVariant,
                 tonalElevation = 3.dp
             ) {
-                Row(
+                FlowRow(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 8.dp, vertical = 4.dp),
                     horizontalArrangement = Arrangement.SpaceEvenly,
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalArrangement = Arrangement.Center
                 ) {
                     TextButton(
                         onClick = { showBatchPlaylistDialog = true },
@@ -663,7 +670,7 @@ fun PlaylistTab(
                     ) {
                         Icon(Icons.Default.PlaylistAdd, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text("加入歌单")
+                        Text(stringResource(R.string.playlist_add_tracks), maxLines = 1)
                     }
                     if (!isDefaultQueue) {
                         TextButton(
@@ -671,7 +678,7 @@ fun PlaylistTab(
                                 val added = onAppendTracksToQueue(selectedTracks)
                                 Toast.makeText(
                                     context,
-                                    queueAppendMessage(added, selectedTracks.size),
+                                    queueAppendMessage(context, added, selectedTracks.size),
                                     Toast.LENGTH_SHORT
                                 ).show()
                                 if (added >= 0) {
@@ -683,7 +690,7 @@ fun PlaylistTab(
                         ) {
                             Icon(Icons.AutoMirrored.Filled.QueueMusic, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text("加入队列")
+                            Text(stringResource(R.string.queue_add_tracks), maxLines = 1)
                         }
                     }
                     TextButton(
@@ -698,7 +705,7 @@ fun PlaylistTab(
                     ) {
                         Icon(Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text("批量移除")
+                        Text(stringResource(R.string.playlist_remove_selected), maxLines = 1)
                     }
                 }
             }
@@ -726,11 +733,15 @@ fun PlaylistTab(
 
     if (showBatchRemoveConfirm) {
         val removeIndices = selectedIndices.filter { it in displayTracks.indices }.toSet()
-        val listName = if (isDefaultQueue) "播放队列" else "歌单「${selectedMeta?.name.orEmpty()}」"
+        val listName = if (isDefaultQueue) {
+            context.getString(R.string.current_play_queue)
+        } else {
+            context.getString(R.string.playlist_named, selectedMeta?.name.orEmpty())
+        }
         AlertDialog(
             onDismissRequest = { showBatchRemoveConfirm = false },
-            title = { Text("移除 ${removeIndices.size} 首曲目？") },
-            text = { Text("将从${listName}中移除所选曲目，不会删除音频文件。") },
+            title = { Text(stringResource(R.string.remove_tracks_title, removeIndices.size)) },
+            text = { Text(stringResource(R.string.remove_tracks_message, listName)) },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -738,17 +749,17 @@ fun PlaylistTab(
                         removeSelected(removeIndices)
                     },
                     enabled = removeIndices.isNotEmpty()
-                ) { Text("移除", color = MaterialTheme.colorScheme.error) }
+                ) { Text(stringResource(R.string.remove), color = MaterialTheme.colorScheme.error) }
             },
             dismissButton = {
-                TextButton(onClick = { showBatchRemoveConfirm = false }) { Text("取消") }
+                TextButton(onClick = { showBatchRemoveConfirm = false }) { Text(stringResource(R.string.cancel)) }
             }
         )
     }
 
     if (showCreateDialog) {
         PlaylistNameDialog(
-            title = "新建播放列表",
+            title = stringResource(R.string.create_playlist_title),
             initialName = "",
             onConfirm = { name ->
                 showCreateDialog = false
@@ -764,7 +775,7 @@ fun PlaylistTab(
 
     renameTarget?.let { meta ->
         PlaylistNameDialog(
-            title = "重命名播放列表",
+            title = stringResource(R.string.rename_playlist),
             initialName = meta.name,
             onConfirm = { newName ->
                 renameTarget = null
@@ -781,10 +792,10 @@ fun PlaylistTab(
         val customPlaylists = playlists.filter { it.id != JoyeeDatabaseHelper.DEFAULT_QUEUE_PLAYLIST_ID }
         AlertDialog(
             onDismissRequest = { addToPlaylistTrack = null },
-            title = { Text("添加到播放列表") },
+            title = { Text(stringResource(R.string.add_to_playlist)) },
             text = {
                 if (customPlaylists.isEmpty()) {
-                    Text("还没有自定义播放列表，请先点击顶部「+ 新建」。")
+                    Text(stringResource(R.string.playlist_no_custom))
                 } else {
                     Column {
                         customPlaylists.forEach { pl ->
@@ -810,7 +821,7 @@ fun PlaylistTab(
                 }
             },
             confirmButton = {
-                TextButton(onClick = { addToPlaylistTrack = null }) { Text("关闭") }
+                TextButton(onClick = { addToPlaylistTrack = null }) { Text(stringResource(R.string.close)) }
             }
         )
     }
@@ -898,37 +909,37 @@ private fun TrackListItemRow(
         if (!selectionMode) {
             Box {
                 IconButton(onClick = { menuExpanded = true }) {
-                    Icon(Icons.Default.MoreVert, contentDescription = "更多操作")
+                    Icon(Icons.Default.MoreVert, contentDescription = stringResource(R.string.more_actions))
                 }
                 DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
                     if (index > 0) {
                         DropdownMenuItem(
-                            text = { Text("上移") },
+                            text = { Text(stringResource(R.string.move_up)) },
                             leadingIcon = { Icon(Icons.Default.ArrowUpward, contentDescription = null) },
                             onClick = { menuExpanded = false; onMoveUp() }
                         )
                     }
                     if (index < total - 1) {
                         DropdownMenuItem(
-                            text = { Text("下移") },
+                            text = { Text(stringResource(R.string.move_down)) },
                             leadingIcon = { Icon(Icons.Default.ArrowDownward, contentDescription = null) },
                             onClick = { menuExpanded = false; onMoveDown() }
                         )
                     }
                     DropdownMenuItem(
-                        text = { Text("添加到播放列表") },
+                        text = { Text(stringResource(R.string.add_to_playlist)) },
                         onClick = { menuExpanded = false; onAddToPlaylist() }
                     )
                     DropdownMenuItem(
-                        text = { Text("转到源文件夹") },
+                        text = { Text(stringResource(R.string.go_to_source_folder)) },
                         onClick = { menuExpanded = false; onLocateSource() }
                     )
                     DropdownMenuItem(
-                        text = { Text("查看属性") },
+                        text = { Text(stringResource(R.string.view_properties)) },
                         onClick = { menuExpanded = false; onShowProperties() }
                     )
                     DropdownMenuItem(
-                        text = { Text("移除") },
+                        text = { Text(stringResource(R.string.remove)) },
                         leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null) },
                         onClick = { menuExpanded = false; onRemove() }
                     )
@@ -954,17 +965,17 @@ private fun PlaylistNameDialog(
                 value = text,
                 onValueChange = { text = it },
                 singleLine = true,
-                label = { Text("列表名称") }
+                label = { Text(stringResource(R.string.playlist_name_label)) }
             )
         },
         confirmButton = {
             TextButton(
                 onClick = { if (text.isNotBlank()) onConfirm(text.trim()) },
                 enabled = text.isNotBlank()
-            ) { Text("确定") }
+            ) { Text(stringResource(R.string.confirm)) }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("取消") }
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
         }
     )
 }

@@ -66,10 +66,10 @@ fun FavoriteFoldersDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("收藏的文件夹") },
+        title = { Text(stringResource(R.string.favorite_folders)) },
         text = {
             if (folders.isEmpty()) {
-                Text("暂无收藏目录。在文件夹页面点击右上角星标即可收藏。")
+                Text(stringResource(R.string.no_favorite_folders))
             } else {
                 LazyColumn(modifier = Modifier.fillMaxWidth()) {
                     items(folders, key = { it.path }) { folder ->
@@ -91,7 +91,7 @@ fun FavoriteFoldersDialog(
                                 )
                             }
                             IconButton(onClick = { onRemove(folder) }) {
-                                Icon(Icons.Default.Delete, contentDescription = "移除收藏")
+                                Icon(Icons.Default.Delete, contentDescription = stringResource(R.string.favorite_remove))
                             }
                         }
                     }
@@ -99,7 +99,7 @@ fun FavoriteFoldersDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) { Text("关闭") }
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.close)) }
         }
     )
 }
@@ -112,7 +112,7 @@ fun FontScaleDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("字体大小") },
+        title = { Text(stringResource(R.string.font_size_title)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 FontScaleOption.entries.forEach { option ->
@@ -138,7 +138,7 @@ fun FontScaleDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) { Text("关闭") }
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.close)) }
         }
     )
 }
@@ -149,9 +149,9 @@ fun HelpDialog(onDismiss: () -> Unit) {
         onDismissRequest = onDismiss,
         title = {
             Column {
-                Text("使用帮助", style = MaterialTheme.typography.titleLarge)
+                Text(stringResource(R.string.help_title), style = MaterialTheme.typography.titleLarge)
                 Text(
-                    text = "JoyeePlayer v${BuildConfig.VERSION_NAME} · 纯离线无损播放器",
+                    text = "JoyeePlayer v${BuildConfig.VERSION_NAME} · ${stringResource(R.string.help_tagline)}",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -163,25 +163,21 @@ fun HelpDialog(onDismiss: () -> Unit) {
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 HelpSection(
-                    title = "核心特点",
-                    body = "纯本地播放、绝不申请联网权限；支持 APE / FLAC / WAV / AIFF / ALAC / WV / TTA / DSD / MP3 / M4A / OGG 等格式，并支持蓝牙线控与锁屏封面。"
+                    title = stringResource(R.string.help_core_title),
+                    body = stringResource(R.string.help_core_body)
                 )
                 HelpSection(
-                    title = "三大界面（左右滑动或点顶部标签切换）",
-                    body = "• 文件夹：直接按目录找歌；点击顶部路径可返回上级，点目录树图标可递归展开子目录全部歌曲（自动展开 CUE 分轨并隐藏整轨原文件、过滤 <256KB 小文件，最多 8 层），长按歌曲或点多选图标可批量勾选加入歌单/播放队列（只选一首时可点「属性」），点星标收藏常用目录；普通模式下点 .cue 文件可展开分轨并手动切换编码。\n" +
-                        "• 播放列表：管理当前播放队列和自定义歌单；支持「全部 / 按歌手 / 按专辑」切换，长按歌曲或点多选（自定义歌单在 ⋮ 菜单中）可批量加入歌单或移除，分组视图下可整组勾选，切换分组不丢勾选，点击曲目右侧 ⋮ 可调整顺序、转到源文件夹或查看属性。\n" +
-                        "• 正在播放：上方显示专辑封面（点击封面可查看采样率、位深、码率等属性），下方自动滚动外挂 .lrc 或音频内嵌歌词，点击带时间轴的歌词行可直接跳转。"
+                    title = stringResource(R.string.help_screens_title),
+                    body = stringResource(R.string.help_screens_body)
                 )
                 HelpSection(
-                    title = "顶部与底部快捷操作",
-                    body = "• 底部播放栏：支持进度拖动、-5s / +5s 微调、循环/随机模式切换，以及右侧快捷打开收藏文件夹。\n" +
-                        "• 顶部工具栏：支持当前目录递归搜索与睡眠定时（支持立即倒计时和锁屏后倒计时）。\n" +
-                        "• 彻底退出：在 ⋮ 菜单中点击「彻底退出播放器」可停止后台服务并清除通知栏。"
+                    title = stringResource(R.string.help_shortcuts_title),
+                    body = stringResource(R.string.help_shortcuts_body)
                 )
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) { Text("知道了") }
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.help_got_it)) }
         }
     )
 }
@@ -203,11 +199,11 @@ private fun HelpSection(title: String, body: String) {
     }
 }
 
-internal fun queueAppendMessage(added: Int, requested: Int): String = when {
-    added < 0 -> "播放器尚未就绪，请稍后再试"
-    added == 0 -> "所选曲目均已在播放队列中"
-    added < requested -> "已添加 $added 首到播放队列，跳过 ${requested - added} 首重复曲目"
-    else -> "已添加 $added 首到播放队列"
+internal fun queueAppendMessage(context: android.content.Context, added: Int, requested: Int): String = when {
+    added < 0 -> context.getString(R.string.toast_player_not_ready)
+    added == 0 -> context.getString(R.string.toast_tracks_already_queued)
+    added < requested -> context.getString(R.string.toast_tracks_added_skipped, added, requested - added)
+    else -> context.getString(R.string.toast_tracks_added_queue, added)
 }
 
 @Composable
@@ -238,12 +234,13 @@ fun BatchAddToPlaylistDialog(
         title = {
             Column {
                 Text(
-                    text = "添加到播放列表",
+                    text = stringResource(R.string.add_to_playlist),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold
                 )
                 Text(
-                    text = if (tracks.size == 1) tracks.first().displayName else "已选 ${tracks.size} 首歌曲",
+                    text = if (tracks.size == 1) tracks.first().displayName
+                    else stringResource(R.string.selected_tracks, tracks.size),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -261,7 +258,11 @@ fun BatchAddToPlaylistDialog(
                             .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f))
                             .clickable {
                                 onAppendToQueue()
-                                Toast.makeText(context, "已添加 ${tracks.size} 首到当前播放队列", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(
+                                    context,
+                                    context.getString(R.string.toast_added_tracks_to_queue, tracks.size),
+                                    Toast.LENGTH_SHORT
+                                ).show()
                                 onCompleted()
                             }
                             .padding(horizontal = 12.dp, vertical = 12.dp),
@@ -274,7 +275,7 @@ fun BatchAddToPlaylistDialog(
                         )
                         Spacer(Modifier.width(10.dp))
                         Text(
-                            text = "当前播放队列",
+                            text = stringResource(R.string.current_play_queue),
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.Medium,
                             color = MaterialTheme.colorScheme.primary
@@ -302,9 +303,9 @@ fun BatchAddToPlaylistDialog(
                                                 repository.appendTracks(pl.id, tracks, deduplicate = true)
                                             }
                                             val msg = if (added > 0) {
-                                                "已添加 $added 首到「${pl.name}」"
+                                                context.getString(R.string.toast_added_to_playlist, added, pl.name)
                                             } else {
-                                                "所选曲目均已在「${pl.name}」中"
+                                                context.getString(R.string.toast_already_in_playlist, pl.name)
                                             }
                                             Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
                                             onCompleted()
@@ -327,7 +328,7 @@ fun BatchAddToPlaylistDialog(
                                     modifier = Modifier.weight(1f)
                                 )
                                 Text(
-                                    text = "${pl.trackCount} 首",
+                                    text = stringResource(R.string.track_count, pl.trackCount),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -339,41 +340,45 @@ fun BatchAddToPlaylistDialog(
                 HorizontalDivider(modifier = Modifier.padding(vertical = 2.dp))
 
                 if (creatingPlaylist) {
-                    Row(
+                    Column(
                         modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         OutlinedTextField(
                             value = newPlaylistName,
                             onValueChange = { newPlaylistName = it },
-                            label = { Text("新歌单名称") },
+                            label = { Text(stringResource(R.string.new_playlist_name)) },
                             singleLine = true,
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier.fillMaxWidth()
                         )
-                        TextButton(
-                            onClick = {
-                                val name = newPlaylistName.trim()
-                                if (name.isEmpty()) return@TextButton
-                                scope.launch {
-                                    val newId = withContext(Dispatchers.IO) {
-                                        val id = repository.createPlaylist(name)
-                                        if (id > 0L) {
-                                            repository.appendTracks(id, tracks, deduplicate = true)
-                                        }
-                                        id
-                                    }
-                                    val msg = if (newId > 0L) {
-                                        "已新建歌单「$name」并加入 ${tracks.size} 首"
-                                    } else {
-                                        "创建失败，歌单名可能已存在"
-                                    }
-                                    Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
-                                    if (newId > 0L) onCompleted()
-                                }
-                            }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End
                         ) {
-                            Text("创建")
+                            TextButton(
+                                onClick = {
+                                    val name = newPlaylistName.trim()
+                                    if (name.isEmpty()) return@TextButton
+                                    scope.launch {
+                                        val newId = withContext(Dispatchers.IO) {
+                                            val id = repository.createPlaylist(name)
+                                            if (id > 0L) {
+                                                repository.appendTracks(id, tracks, deduplicate = true)
+                                            }
+                                            id
+                                        }
+                                        val msg = if (newId > 0L) {
+                                            context.getString(R.string.toast_created_playlist, name, tracks.size)
+                                        } else {
+                                            context.getString(R.string.toast_create_playlist_failed)
+                                        }
+                                        Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                                        if (newId > 0L) onCompleted()
+                                    }
+                                }
+                            ) {
+                                Text(stringResource(R.string.create))
+                            }
                         }
                     }
                 } else {
@@ -392,7 +397,7 @@ fun BatchAddToPlaylistDialog(
                         )
                         Spacer(Modifier.width(10.dp))
                         Text(
-                            text = "新建歌单并加入",
+                            text = stringResource(R.string.new_playlist_and_add),
                             style = MaterialTheme.typography.bodyMedium
                         )
                     }
@@ -400,7 +405,7 @@ fun BatchAddToPlaylistDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) { Text("取消") }
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
         }
     )
 }

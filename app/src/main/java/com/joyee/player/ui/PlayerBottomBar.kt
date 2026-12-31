@@ -194,7 +194,7 @@ fun PersistentPlayerBottomBar(
                 }
 
                 IconButton(onClick = onPrevious) {
-                    Icon(Icons.Default.SkipPrevious, contentDescription = "上一曲", modifier = Modifier.size(28.dp))
+                    Icon(Icons.Default.SkipPrevious, contentDescription = stringResource(R.string.previous_track), modifier = Modifier.size(28.dp))
                 }
 
                 FilledIconButton(
@@ -203,17 +203,17 @@ fun PersistentPlayerBottomBar(
                 ) {
                     Icon(
                         imageVector = if (state.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                        contentDescription = if (state.isPlaying) "暂停" else "播放",
+                        contentDescription = stringResource(if (state.isPlaying) R.string.pause else R.string.play),
                         modifier = Modifier.size(26.dp)
                     )
                 }
 
                 IconButton(onClick = onNext) {
-                    Icon(Icons.Default.SkipNext, contentDescription = "下一曲", modifier = Modifier.size(28.dp))
+                    Icon(Icons.Default.SkipNext, contentDescription = stringResource(R.string.next_track), modifier = Modifier.size(28.dp))
                 }
 
                 IconButton(onClick = onOpenFavorites) {
-                    Icon(Icons.Default.Star, contentDescription = "收藏夹")
+                    Icon(Icons.Default.Star, contentDescription = stringResource(R.string.favorites))
                 }
             }
         }
