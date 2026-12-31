@@ -219,21 +219,28 @@ fun JoyeePlayerApp(
                             expanded = showOverflowMenu,
                             onDismissRequest = { showOverflowMenu = false }
                         ) {
-                            val currentTrackPath = playbackState.currentTrack?.filePath
+                            val currentTrack = playbackState.currentTrack
                             val canLocateInCurrentTab = when (pagerState.currentPage) {
-                                0 -> currentTrackPath != null &&
-                                    browseResult.audioTracks.any { it.filePath == currentTrackPath }
-                                1 -> currentTrackPath != null &&
+                                0 -> currentTrack?.file?.parentFile?.exists() == true
+                                1 -> currentTrack != null &&
                                     playbackState.currentIndex in playbackState.queue.indices
                                 else -> false
                             }
                             DropdownMenuItem(
-                                text = { Text("当前播放歌曲") },
+                                text = { Text("转到当前播放") },
                                 enabled = canLocateInCurrentTab,
                                 onClick = {
                                     showOverflowMenu = false
                                     when (pagerState.currentPage) {
-                                        0 -> folderLocateNonce++
+                                        0 -> {
+                                            val parent = currentTrack?.file?.parentFile
+                                            if (parent != null && parent.exists()) {
+                                                if (currentDir.absolutePath != parent.absolutePath) {
+                                                    reloadDirectory(parent)
+                                                }
+                                                folderLocateNonce++
+                                            }
+                                        }
                                         1 -> queueLocateNonce++
                                     }
                                 }
