@@ -96,6 +96,13 @@ class PlaylistRepository(context: Context) {
         return list
     }
 
+    fun removeTracksAt(playlistId: Long, indices: Set<Int>): List<TrackItem> {
+        if (indices.isEmpty()) return getTracks(playlistId)
+        val filtered = getTracks(playlistId).filterIndexed { idx, _ -> idx !in indices }
+        replaceTracks(playlistId, filtered)
+        return filtered
+    }
+
     fun moveTrack(playlistId: Long, fromIndex: Int, toIndex: Int): List<TrackItem> {
         val list = getTracks(playlistId).toMutableList()
         if (fromIndex in list.indices && toIndex in list.indices && fromIndex != toIndex) {

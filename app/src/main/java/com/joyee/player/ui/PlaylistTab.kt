@@ -1,8 +1,12 @@
 package com.joyee.player.ui
 
+import android.widget.Toast
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -24,12 +28,16 @@ import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.Checklist
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.PlaylistAdd
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
@@ -38,6 +46,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -50,6 +59,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -76,12 +86,14 @@ fun PlaylistTab(
     repository: PlaylistRepository,
     onJumpQueueIndex: (Int) -> Unit,
     onRemoveQueueIndex: (Int) -> Unit,
+    onRemoveQueueIndices: (Set<Int>) -> Unit,
     onMoveQueueItem: (Int, Int) -> Unit,
     onPlayTracks: (List<TrackItem>, Int) -> Unit,
     onAppendTracksToQueue: (List<TrackItem>) -> Unit,
     onLocateSource: (TrackItem) -> Unit,
     onShowProperties: (TrackItem) -> Unit
 ) {
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val flatListState = rememberLazyListState()
     var playlists by remember { mutableStateOf<List<PlaylistMeta>>(emptyList()) }
@@ -89,6 +101,20 @@ fun PlaylistTab(
     var customTracks by remember { mutableStateOf<List<TrackItem>>(emptyList()) }
     var groupMode by remember { mutableStateOf(PlaylistGroupMode.FLAT) }
     var expandedGroups by remember { mutableStateOf<Set<String>>(emptySet()) }
+
+    var selectionMode by remember { mutableStateOf(false) }
+    var selectedIndices by remember { mutableStateOf<Set<Int>>(emptySet()) }
+    var showBatchPlaylistDialog by remember { mutableStateOf(false) }
+
+    LaunchedEffect(selectedPlaylistId, groupMode) {
+        selectionMode = false
+        selectedIndices = emptySet()
+    }
+
+    BackHandler(enabled = selectionMode) {
+        selectionMode = false
+        selectedIndices = emptySet()
+    }
 
     LaunchedEffect(locateRequestNonce) {
         if (locateRequestNonce <= 0) return@LaunchedEffect
@@ -187,61 +213,114 @@ fun PlaylistTab(
             )
         }
 
-        // Grouping & playlist action bar
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 2.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            PlaylistGroupMode.entries.forEach { mode ->
-                FilterChip(
-                    selected = groupMode == mode,
-                    onClick = { groupMode = mode },
-                    label = { Text(mode.label) }
+        // Grouping & playlist action bar (or multi-select bar)
+        val validSelectedIndices = selectedIndices.filter { it in displayTracks.indices }.toSet()
+        val selectedTracks = remember(displayTracks, validSelectedIndices) {
+            displayTracks.filterIndexed { idx, _ -> idx in validSelectedIndices }
+        }
+        val allSelected = displayTracks.isNotEmpty() && validSelectedIndices.size == displayTracks.size
+
+        if (selectionMode) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f))
+                    .padding(horizontal = 4.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(
+                    onClick = {
+                        selectionMode = false
+                        selectedIndices = emptySet()
+                    }
+                ) {
+                    Icon(Icons.Default.Close, contentDescription = "退出多选")
+                }
+                Text(
+                    text = "已选 ${validSelectedIndices.size} / ${displayTracks.size} 首",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.weight(1f)
                 )
+                TextButton(
+                    onClick = {
+                        selectedIndices = if (allSelected) {
+                            emptySet()
+                        } else {
+                            displayTracks.indices.toSet()
+                        }
+                    }
+                ) {
+                    Text(if (allSelected) "取消全选" else "全选")
+                }
             }
-            Spacer(Modifier.weight(1f))
-            if (!isDefaultQueue && selectedMeta != null) {
+        } else {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                PlaylistGroupMode.entries.forEach { mode ->
+                    FilterChip(
+                        selected = groupMode == mode,
+                        onClick = { groupMode = mode },
+                        label = { Text(mode.label) }
+                    )
+                }
+                Spacer(Modifier.weight(1f))
                 if (displayTracks.isNotEmpty()) {
-                    IconButton(onClick = { onPlayTracks(displayTracks, 0) }) {
-                        Icon(Icons.Default.PlayArrow, contentDescription = "播放此列表")
+                    IconButton(
+                        onClick = {
+                            groupMode = PlaylistGroupMode.FLAT
+                            selectionMode = true
+                            selectedIndices = emptySet()
+                        }
+                    ) {
+                        Icon(Icons.Default.Checklist, contentDescription = "多选曲目")
                     }
                 }
-                var plMenu by remember { mutableStateOf(false) }
-                Box {
-                    IconButton(onClick = { plMenu = true }) {
-                        Icon(Icons.Default.MoreVert, contentDescription = "列表管理")
+                if (!isDefaultQueue && selectedMeta != null) {
+                    if (displayTracks.isNotEmpty()) {
+                        IconButton(onClick = { onPlayTracks(displayTracks, 0) }) {
+                            Icon(Icons.Default.PlayArrow, contentDescription = "播放此列表")
+                        }
                     }
-                    DropdownMenu(expanded = plMenu, onDismissRequest = { plMenu = false }) {
-                        if (displayTracks.isNotEmpty()) {
+                    var plMenu by remember { mutableStateOf(false) }
+                    Box {
+                        IconButton(onClick = { plMenu = true }) {
+                            Icon(Icons.Default.MoreVert, contentDescription = "列表管理")
+                        }
+                        DropdownMenu(expanded = plMenu, onDismissRequest = { plMenu = false }) {
+                            if (displayTracks.isNotEmpty()) {
+                                DropdownMenuItem(
+                                    text = { Text("追加到当前播放队列") },
+                                    onClick = {
+                                        plMenu = false
+                                        onAppendTracksToQueue(displayTracks)
+                                    }
+                                )
+                            }
                             DropdownMenuItem(
-                                text = { Text("追加到当前播放队列") },
+                                text = { Text("重命名列表") },
                                 onClick = {
                                     plMenu = false
-                                    onAppendTracksToQueue(displayTracks)
+                                    renameTarget = selectedMeta
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("删除此列表") },
+                                onClick = {
+                                    plMenu = false
+                                    scope.launch {
+                                        withContext(Dispatchers.IO) { repository.deletePlaylist(selectedMeta.id) }
+                                        selectedPlaylistId = JoyeeDatabaseHelper.DEFAULT_QUEUE_PLAYLIST_ID
+                                        refreshPlaylists()
+                                    }
                                 }
                             )
                         }
-                        DropdownMenuItem(
-                            text = { Text("重命名列表") },
-                            onClick = {
-                                plMenu = false
-                                renameTarget = selectedMeta
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("删除此列表") },
-                            onClick = {
-                                plMenu = false
-                                scope.launch {
-                                    withContext(Dispatchers.IO) { repository.deletePlaylist(selectedMeta.id) }
-                                    selectedPlaylistId = JoyeeDatabaseHelper.DEFAULT_QUEUE_PLAYLIST_ID
-                                    refreshPlaylists()
-                                }
-                            }
-                        )
                     }
                 }
             }
@@ -249,7 +328,12 @@ fun PlaylistTab(
         HorizontalDivider()
 
         if (displayTracks.isEmpty()) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+                contentAlignment = Alignment.Center
+            ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.QueueMusic,
@@ -267,18 +351,43 @@ fun PlaylistTab(
         } else if (groupMode == PlaylistGroupMode.FLAT) {
             LazyColumn(
                 state = flatListState,
-                modifier = Modifier.fillMaxSize()
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
             ) {
                 itemsIndexed(displayTracks, key = { idx, item -> "${selectedPlaylistId}_${idx}_${item.id}" }) { index, track ->
                     val isCurrent = isDefaultQueue && index == currentQueueIndex
+                    val isSelected = selectionMode && index in validSelectedIndices
+                    val toggleSelection = {
+                        selectedIndices = if (index in validSelectedIndices) {
+                            validSelectedIndices - index
+                        } else {
+                            validSelectedIndices + index
+                        }
+                    }
                     TrackListItemRow(
                         index = index,
                         total = displayTracks.size,
                         track = track,
                         isCurrent = isCurrent,
+                        selectionMode = selectionMode,
+                        isSelected = isSelected,
                         onClick = {
-                            if (isDefaultQueue) onJumpQueueIndex(index)
-                            else onPlayTracks(displayTracks, index)
+                            if (selectionMode) {
+                                toggleSelection()
+                            } else if (isDefaultQueue) {
+                                onJumpQueueIndex(index)
+                            } else {
+                                onPlayTracks(displayTracks, index)
+                            }
+                        },
+                        onLongClick = {
+                            if (!selectionMode) {
+                                selectionMode = true
+                                selectedIndices = setOf(index)
+                            } else {
+                                toggleSelection()
+                            }
                         },
                         onMoveUp = {
                             if (index > 0) {
@@ -330,7 +439,11 @@ fun PlaylistTab(
                 map.entries.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.key })
             }
 
-            LazyColumn(modifier = Modifier.fillMaxSize()) {
+            LazyColumn(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+            ) {
                 grouped.forEach { (groupName, groupTracks) ->
                     val isExpanded = groupName in expandedGroups
                     item(key = "hdr_${groupMode.name}_$groupName") {
@@ -398,6 +511,91 @@ fun PlaylistTab(
                     }
                 }
             }
+        }
+
+        if (selectionMode) {
+            val hasSelection = selectedTracks.isNotEmpty()
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                tonalElevation = 3.dp
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TextButton(
+                        onClick = { showBatchPlaylistDialog = true },
+                        enabled = hasSelection
+                    ) {
+                        Icon(Icons.Default.PlaylistAdd, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("加入歌单")
+                    }
+                    if (!isDefaultQueue) {
+                        TextButton(
+                            onClick = {
+                                onAppendTracksToQueue(selectedTracks)
+                                Toast.makeText(context, "已添加 ${selectedTracks.size} 首到播放队列", Toast.LENGTH_SHORT).show()
+                                selectionMode = false
+                                selectedIndices = emptySet()
+                            },
+                            enabled = hasSelection
+                        ) {
+                            Icon(Icons.AutoMirrored.Filled.QueueMusic, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("加入队列")
+                        }
+                    }
+                    TextButton(
+                        onClick = {
+                            val count = validSelectedIndices.size
+                            if (isDefaultQueue) {
+                                onRemoveQueueIndices(validSelectedIndices)
+                                Toast.makeText(context, "已从播放队列移除 $count 首", Toast.LENGTH_SHORT).show()
+                                selectionMode = false
+                                selectedIndices = emptySet()
+                            } else {
+                                scope.launch {
+                                    customTracks = withContext(Dispatchers.IO) {
+                                        repository.removeTracksAt(selectedPlaylistId, validSelectedIndices)
+                                    }
+                                    refreshPlaylists()
+                                    Toast.makeText(context, "已从歌单移除 $count 首", Toast.LENGTH_SHORT).show()
+                                    selectionMode = false
+                                    selectedIndices = emptySet()
+                                }
+                            }
+                        },
+                        enabled = hasSelection
+                    ) {
+                        Icon(Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("批量移除")
+                    }
+                }
+            }
+        }
+    }
+
+    if (showBatchPlaylistDialog) {
+        val batchTracks = displayTracks.filterIndexed { idx, _ -> idx in selectedIndices }
+        if (batchTracks.isNotEmpty()) {
+            BatchAddToPlaylistDialog(
+                tracks = batchTracks,
+                repository = repository,
+                excludePlaylistId = if (isDefaultQueue) null else selectedPlaylistId,
+                showQueueOption = false,
+                onCompleted = {
+                    showBatchPlaylistDialog = false
+                    selectionMode = false
+                    selectedIndices = emptySet()
+                    refreshPlaylists()
+                },
+                onDismiss = { showBatchPlaylistDialog = false }
+            )
         }
     }
 
@@ -471,13 +669,17 @@ fun PlaylistTab(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun TrackListItemRow(
     index: Int,
     total: Int,
     track: TrackItem,
     isCurrent: Boolean,
+    selectionMode: Boolean,
+    isSelected: Boolean,
     onClick: () -> Unit,
+    onLongClick: () -> Unit,
     onMoveUp: () -> Unit,
     onMoveDown: () -> Unit,
     onAddToPlaylist: () -> Unit,
@@ -491,20 +693,38 @@ private fun TrackListItemRow(
         modifier = Modifier
             .fillMaxWidth()
             .background(
-                if (isCurrent) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
-                else MaterialTheme.colorScheme.surface
+                when {
+                    isSelected -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f)
+                    isCurrent -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+                    else -> MaterialTheme.colorScheme.surface
+                }
             )
-            .clickable(onClick = onClick)
-            .padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onLongClick
+            )
+            .padding(
+                start = if (selectionMode) 4.dp else 16.dp,
+                end = if (selectionMode) 16.dp else 4.dp,
+                top = 8.dp,
+                bottom = 8.dp
+            ),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(
-            text = "${index + 1}",
-            style = MaterialTheme.typography.labelMedium,
-            color = if (isCurrent) MaterialTheme.colorScheme.primary
-            else MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.width(26.dp)
-        )
+        if (selectionMode) {
+            Checkbox(
+                checked = isSelected,
+                onCheckedChange = { onClick() }
+            )
+        } else {
+            Text(
+                text = "${index + 1}",
+                style = MaterialTheme.typography.labelMedium,
+                color = if (isCurrent) MaterialTheme.colorScheme.primary
+                else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.width(26.dp)
+            )
+        }
         TrackThumbnail(track = track, isCurrent = isCurrent, size = 42.dp)
         Spacer(Modifier.width(10.dp))
         Column(modifier = Modifier.weight(1f)) {
@@ -528,42 +748,44 @@ private fun TrackListItemRow(
                 modifier = if (isCurrent) Modifier.basicMarquee(iterations = Int.MAX_VALUE) else Modifier
             )
         }
-        Box {
-            IconButton(onClick = { menuExpanded = true }) {
-                Icon(Icons.Default.MoreVert, contentDescription = "更多操作")
-            }
-            DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
-                if (index > 0) {
+        if (!selectionMode) {
+            Box {
+                IconButton(onClick = { menuExpanded = true }) {
+                    Icon(Icons.Default.MoreVert, contentDescription = "更多操作")
+                }
+                DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
+                    if (index > 0) {
+                        DropdownMenuItem(
+                            text = { Text("上移") },
+                            leadingIcon = { Icon(Icons.Default.ArrowUpward, contentDescription = null) },
+                            onClick = { menuExpanded = false; onMoveUp() }
+                        )
+                    }
+                    if (index < total - 1) {
+                        DropdownMenuItem(
+                            text = { Text("下移") },
+                            leadingIcon = { Icon(Icons.Default.ArrowDownward, contentDescription = null) },
+                            onClick = { menuExpanded = false; onMoveDown() }
+                        )
+                    }
                     DropdownMenuItem(
-                        text = { Text("上移") },
-                        leadingIcon = { Icon(Icons.Default.ArrowUpward, contentDescription = null) },
-                        onClick = { menuExpanded = false; onMoveUp() }
+                        text = { Text("添加到播放列表") },
+                        onClick = { menuExpanded = false; onAddToPlaylist() }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("转到源文件夹") },
+                        onClick = { menuExpanded = false; onLocateSource() }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("查看属性") },
+                        onClick = { menuExpanded = false; onShowProperties() }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("移除") },
+                        leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null) },
+                        onClick = { menuExpanded = false; onRemove() }
                     )
                 }
-                if (index < total - 1) {
-                    DropdownMenuItem(
-                        text = { Text("下移") },
-                        leadingIcon = { Icon(Icons.Default.ArrowDownward, contentDescription = null) },
-                        onClick = { menuExpanded = false; onMoveDown() }
-                    )
-                }
-                DropdownMenuItem(
-                    text = { Text("添加到播放列表") },
-                    onClick = { menuExpanded = false; onAddToPlaylist() }
-                )
-                DropdownMenuItem(
-                    text = { Text("转到源文件夹") },
-                    onClick = { menuExpanded = false; onLocateSource() }
-                )
-                DropdownMenuItem(
-                    text = { Text("查看属性") },
-                    onClick = { menuExpanded = false; onShowProperties() }
-                )
-                DropdownMenuItem(
-                    text = { Text("移除") },
-                    leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null) },
-                    onClick = { menuExpanded = false; onRemove() }
-                )
             }
         }
     }

@@ -111,7 +111,6 @@ fun JoyeePlayerApp(
     var showSleepTimerDialog by remember { mutableStateOf(false) }
     var showHelpDialog by remember { mutableStateOf(false) }
     var showFontScaleDialog by remember { mutableStateOf(false) }
-    var folderActionTrack by remember { mutableStateOf<TrackItem?>(null) }
     var activeCueFile by remember { mutableStateOf<File?>(null) }
     var propertyTrack by remember { mutableStateOf<TrackItem?>(null) }
     var dirProbeJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
@@ -374,6 +373,7 @@ fun JoyeePlayerApp(
                         sortOrder = sortOrder,
                         isFavorite = isCurrentDirFavorite,
                         currentPlayingPath = playbackState.currentTrack?.filePath,
+                        repository = repository,
                         locateRequestNonce = folderLocateNonce,
                         onGoUp = {
                             currentDir.parentFile?.let { parent ->
@@ -403,8 +403,8 @@ fun JoyeePlayerApp(
                         onPlayTrack = { tracks, index ->
                             controllerManager.playTracks(tracks, index)
                         },
-                        onTrackLongClick = { track ->
-                            folderActionTrack = track
+                        onAppendToQueue = { tracks ->
+                            controllerManager.appendToQueue(tracks, deduplicate = true)
                         }
                     )
 
@@ -415,6 +415,7 @@ fun JoyeePlayerApp(
                         repository = repository,
                         onJumpQueueIndex = { controllerManager.jumpToQueueIndex(it) },
                         onRemoveQueueIndex = { controllerManager.removeFromQueue(it) },
+                        onRemoveQueueIndices = { controllerManager.removeFromQueueIndices(it) },
                         onMoveQueueItem = { from, to -> controllerManager.moveQueueItem(from, to) },
                         onPlayTracks = { tracks, idx -> controllerManager.playTracks(tracks, idx) },
                         onAppendTracksToQueue = { tracks -> controllerManager.appendToQueue(tracks, deduplicate = true) },
@@ -497,21 +498,6 @@ fun JoyeePlayerApp(
 
     if (showHelpDialog) {
         HelpDialog(onDismiss = { showHelpDialog = false })
-    }
-
-    folderActionTrack?.let { tr ->
-        FolderTrackActionDialog(
-            track = tr,
-            repository = repository,
-            onAppendToQueue = {
-                controllerManager.appendToQueue(listOf(tr), deduplicate = true)
-            },
-            onShowProperties = {
-                folderActionTrack = null
-                propertyTrack = tr
-            },
-            onDismiss = { folderActionTrack = null }
-        )
     }
 
     propertyTrack?.let { tr ->

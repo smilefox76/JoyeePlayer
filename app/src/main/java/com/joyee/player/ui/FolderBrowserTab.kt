@@ -1,6 +1,7 @@
 package com.joyee.player.ui
 
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
@@ -14,18 +15,18 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
-import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Checklist
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.PlayArrow
@@ -34,15 +35,15 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SortByAlpha
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -51,25 +52,19 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.joyee.player.data.FolderSortOrder
-import com.joyee.player.data.JoyeeDatabaseHelper
-import com.joyee.player.data.PlaylistMeta
 import com.joyee.player.data.PlaylistRepository
 import com.joyee.player.model.TrackItem
 import com.joyee.player.storage.FolderBrowseResult
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.io.File
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -81,6 +76,7 @@ fun FolderBrowserTab(
     sortOrder: FolderSortOrder,
     isFavorite: Boolean,
     currentPlayingPath: String?,
+    repository: PlaylistRepository,
     locateRequestNonce: Int = 0,
     onGoUp: () -> Unit,
     onCycleSortOrder: () -> Unit,
@@ -89,10 +85,20 @@ fun FolderBrowserTab(
     onOpenDir: (File) -> Unit,
     onOpenCue: (File) -> Unit,
     onPlayTrack: (List<TrackItem>, Int) -> Unit,
-    onTrackLongClick: (TrackItem) -> Unit
+    onAppendToQueue: (List<TrackItem>) -> Unit
 ) {
+    val context = LocalContext.current
     val listState = rememberLazyListState()
     var lastHandledLocateNonce by remember { mutableIntStateOf(0) }
+
+    var selectionMode by remember { mutableStateOf(false) }
+    var selectedPaths by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var showBatchPlaylistDialog by remember { mutableStateOf(false) }
+
+    LaunchedEffect(browseResult.currentDir.absolutePath) {
+        selectionMode = false
+        selectedPaths = emptySet()
+    }
 
     LaunchedEffect(locateRequestNonce, browseResult, currentPlayingPath) {
         if (locateRequestNonce <= lastHandledLocateNonce || currentPlayingPath == null) return@LaunchedEffect
@@ -107,6 +113,12 @@ fun FolderBrowserTab(
             listState.animateScrollToItem(targetItemIndex, scrollOffset = centerOffset)
         }
     }
+
+    BackHandler(enabled = selectionMode) {
+        selectionMode = false
+        selectedPaths = emptySet()
+    }
+
     if (!hasStoragePermission) {
         Box(
             modifier = Modifier
@@ -143,44 +155,95 @@ fun FolderBrowserTab(
         return
     }
 
+    val selectedTracks = remember(browseResult.audioTracks, selectedPaths) {
+        browseResult.audioTracks.filter { it.filePath in selectedPaths }
+    }
+    val allSelected = browseResult.audioTracks.isNotEmpty() &&
+        selectedTracks.size == browseResult.audioTracks.size
+
     Column(modifier = Modifier.fillMaxSize()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            IconButton(onClick = onGoUp) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回上级")
-            }
-            Text(
-                text = "${browseResult.directories.size} 个文件夹 · ${browseResult.audioTracks.size} 首歌曲",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.weight(1f)
-            )
-            IconButton(
-                onClick = {
-                    if (browseResult.audioTracks.isNotEmpty()) {
-                        onPlayTrack(browseResult.audioTracks, 0)
-                    }
-                },
-                enabled = browseResult.audioTracks.isNotEmpty()
+        if (selectionMode) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f))
+                    .padding(horizontal = 4.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(Icons.Default.PlayArrow, contentDescription = "播放当前目录全部歌曲")
-            }
-            IconButton(onClick = onCycleSortOrder) {
-                Icon(Icons.Default.SortByAlpha, contentDescription = "排序: ${sortOrder.label}")
-            }
-            IconButton(onClick = onToggleFavorite) {
-                Icon(
-                    imageVector = if (isFavorite) Icons.Default.Star else Icons.Default.StarBorder,
-                    contentDescription = "收藏当前目录",
-                    tint = if (isFavorite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                IconButton(
+                    onClick = {
+                        selectionMode = false
+                        selectedPaths = emptySet()
+                    }
+                ) {
+                    Icon(Icons.Default.Close, contentDescription = "退出多选")
+                }
+                Text(
+                    text = "已选 ${selectedTracks.size} / ${browseResult.audioTracks.size} 首",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.weight(1f)
                 )
+                TextButton(
+                    onClick = {
+                        selectedPaths = if (allSelected) {
+                            emptySet()
+                        } else {
+                            browseResult.audioTracks.map { it.filePath }.toSet()
+                        }
+                    }
+                ) {
+                    Text(if (allSelected) "取消全选" else "全选")
+                }
             }
-            IconButton(onClick = onRefresh) {
-                Icon(Icons.Default.Refresh, contentDescription = "刷新")
+        } else {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(onClick = onGoUp) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回上级")
+                }
+                Text(
+                    text = "${browseResult.directories.size} 个文件夹 · ${browseResult.audioTracks.size} 首歌曲",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f)
+                )
+                IconButton(
+                    onClick = {
+                        if (browseResult.audioTracks.isNotEmpty()) {
+                            onPlayTrack(browseResult.audioTracks, 0)
+                        }
+                    },
+                    enabled = browseResult.audioTracks.isNotEmpty()
+                ) {
+                    Icon(Icons.Default.PlayArrow, contentDescription = "播放当前目录全部歌曲")
+                }
+                IconButton(
+                    onClick = {
+                        selectionMode = true
+                        selectedPaths = emptySet()
+                    },
+                    enabled = browseResult.audioTracks.isNotEmpty()
+                ) {
+                    Icon(Icons.Default.Checklist, contentDescription = "多选歌曲")
+                }
+                IconButton(onClick = onCycleSortOrder) {
+                    Icon(Icons.Default.SortByAlpha, contentDescription = "排序: ${sortOrder.label}")
+                }
+                IconButton(onClick = onToggleFavorite) {
+                    Icon(
+                        imageVector = if (isFavorite) Icons.Default.Star else Icons.Default.StarBorder,
+                        contentDescription = "收藏当前目录",
+                        tint = if (isFavorite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                IconButton(onClick = onRefresh) {
+                    Icon(Icons.Default.Refresh, contentDescription = "刷新")
+                }
             }
         }
         HorizontalDivider()
@@ -189,10 +252,17 @@ fun FolderBrowserTab(
             Text(
                 text = browseResult.error,
                 color = MaterialTheme.colorScheme.error,
-                modifier = Modifier.padding(16.dp)
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(16.dp)
             )
         } else if (browseResult.directories.isEmpty() && browseResult.cueFiles.isEmpty() && browseResult.audioTracks.isEmpty()) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+                contentAlignment = Alignment.Center
+            ) {
                 Text(
                     text = "当前目录没有子文件夹或支持的音频文件",
                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -201,13 +271,16 @@ fun FolderBrowserTab(
         } else {
             LazyColumn(
                 state = listState,
-                modifier = Modifier.fillMaxSize()
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
             ) {
                 items(browseResult.directories, key = { it.absolutePath }) { dir ->
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable { onOpenDir(dir) }
+                            .alpha(if (selectionMode) 0.4f else 1f)
+                            .clickable(enabled = !selectionMode) { onOpenDir(dir) }
                             .padding(horizontal = 16.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -231,7 +304,8 @@ fun FolderBrowserTab(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable { onOpenCue(cue) }
+                            .alpha(if (selectionMode) 0.4f else 1f)
+                            .clickable(enabled = !selectionMode) { onOpenCue(cue) }
                             .padding(horizontal = 16.dp, vertical = 11.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -261,20 +335,55 @@ fun FolderBrowserTab(
 
                 itemsIndexed(browseResult.audioTracks, key = { _, item -> item.filePath }) { index, track ->
                     val isCurrent = track.filePath == currentPlayingPath
+                    val isSelected = selectionMode && track.filePath in selectedPaths
+                    val toggleSelection = {
+                        selectedPaths = if (track.filePath in selectedPaths) {
+                            selectedPaths - track.filePath
+                        } else {
+                            selectedPaths + track.filePath
+                        }
+                    }
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .background(
-                                if (isCurrent) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
-                                else MaterialTheme.colorScheme.surface
+                                when {
+                                    isSelected -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f)
+                                    isCurrent -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+                                    else -> MaterialTheme.colorScheme.surface
+                                }
                             )
                             .combinedClickable(
-                                onClick = { onPlayTrack(browseResult.audioTracks, index) },
-                                onLongClick = { onTrackLongClick(track) }
+                                onClick = {
+                                    if (selectionMode) {
+                                        toggleSelection()
+                                    } else {
+                                        onPlayTrack(browseResult.audioTracks, index)
+                                    }
+                                },
+                                onLongClick = {
+                                    if (!selectionMode) {
+                                        selectionMode = true
+                                        selectedPaths = setOf(track.filePath)
+                                    } else {
+                                        toggleSelection()
+                                    }
+                                }
                             )
-                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                            .padding(
+                                start = if (selectionMode) 4.dp else 16.dp,
+                                end = 16.dp,
+                                top = 8.dp,
+                                bottom = 8.dp
+                            ),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        if (selectionMode) {
+                            Checkbox(
+                                checked = isSelected,
+                                onCheckedChange = { toggleSelection() }
+                            )
+                        }
                         TrackThumbnail(track = track, isCurrent = isCurrent)
                         Spacer(Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
@@ -303,197 +412,69 @@ fun FolderBrowserTab(
                 }
             }
         }
-    }
-}
 
-@Composable
-fun FolderTrackActionDialog(
-    track: TrackItem,
-    repository: PlaylistRepository,
-    onAppendToQueue: () -> Unit,
-    onShowProperties: () -> Unit,
-    onDismiss: () -> Unit
-) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var customPlaylists by remember { mutableStateOf<List<PlaylistMeta>>(emptyList()) }
-    var creatingPlaylist by remember { mutableStateOf(false) }
-    var newPlaylistName by remember { mutableStateOf("") }
-
-    LaunchedEffect(track.filePath) {
-        customPlaylists = withContext(Dispatchers.IO) {
-            repository.getAllPlaylists()
-                .filter { it.id != JoyeeDatabaseHelper.DEFAULT_QUEUE_PLAYLIST_ID }
-        }
-    }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = {
-            Column {
-                Text(
-                    text = "添加到播放列表",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Text(
-                    text = track.displayName,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (selectionMode) {
+            val hasSelection = selectedTracks.isNotEmpty()
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                tonalElevation = 3.dp
+            ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f))
-                        .clickable {
-                            onAppendToQueue()
-                            Toast.makeText(context, "已添加到当前播放队列", Toast.LENGTH_SHORT).show()
-                            onDismiss()
-                        }
-                        .padding(horizontal = 12.dp, vertical = 12.dp),
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.QueueMusic,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                    Spacer(Modifier.width(10.dp))
-                    Text(
-                        text = "当前播放队列",
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.Medium,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                }
-
-                if (customPlaylists.isNotEmpty()) {
-                    HorizontalDivider(modifier = Modifier.padding(vertical = 2.dp))
-                    LazyColumn(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(max = 220.dp)
+                    TextButton(
+                        onClick = { showBatchPlaylistDialog = true },
+                        enabled = hasSelection
                     ) {
-                        items(customPlaylists, key = { it.id }) { pl ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .clickable {
-                                        scope.launch {
-                                            val added = withContext(Dispatchers.IO) {
-                                                repository.appendTracks(pl.id, listOf(track), deduplicate = true)
-                                            }
-                                            val msg = if (added > 0) {
-                                                "已添加到「${pl.name}」"
-                                            } else {
-                                                "该曲目已在「${pl.name}」中"
-                                            }
-                                            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
-                                            onDismiss()
-                                        }
-                                    }
-                                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.PlaylistAdd,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                Spacer(Modifier.width(10.dp))
-                                Text(
-                                    text = pl.name,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                Text(
-                                    text = "${pl.trackCount} 首",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
+                        Icon(Icons.Default.PlaylistAdd, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("加入歌单")
                     }
-                }
-
-                HorizontalDivider(modifier = Modifier.padding(vertical = 2.dp))
-
-                if (creatingPlaylist) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    TextButton(
+                        onClick = {
+                            onAppendToQueue(selectedTracks)
+                            Toast.makeText(context, "已添加 ${selectedTracks.size} 首到播放队列", Toast.LENGTH_SHORT).show()
+                            selectionMode = false
+                            selectedPaths = emptySet()
+                        },
+                        enabled = hasSelection
                     ) {
-                        OutlinedTextField(
-                            value = newPlaylistName,
-                            onValueChange = { newPlaylistName = it },
-                            label = { Text("新歌单名称") },
-                            singleLine = true,
-                            modifier = Modifier.weight(1f)
-                        )
-                        TextButton(
-                            onClick = {
-                                val name = newPlaylistName.trim()
-                                if (name.isEmpty()) return@TextButton
-                                scope.launch {
-                                    val newId = withContext(Dispatchers.IO) {
-                                        val id = repository.createPlaylist(name)
-                                        if (id > 0L) {
-                                            repository.appendTracks(id, listOf(track), deduplicate = true)
-                                        }
-                                        id
-                                    }
-                                    val msg = if (newId > 0L) {
-                                        "已新建歌单「$name」并加入曲目"
-                                    } else {
-                                        "创建失败，歌单名可能已存在"
-                                    }
-                                    Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
-                                    if (newId > 0L) onDismiss()
-                                }
-                            }
-                        ) {
-                            Text("创建")
-                        }
+                        Icon(Icons.AutoMirrored.Filled.QueueMusic, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("加入队列")
                     }
-                } else {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable { creatingPlaylist = true }
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                    TextButton(
+                        onClick = {
+                            onPlayTrack(selectedTracks, 0)
+                            selectionMode = false
+                            selectedPaths = emptySet()
+                        },
+                        enabled = hasSelection
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.Add,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Spacer(Modifier.width(10.dp))
-                        Text(
-                            text = "新建歌单并加入",
-                            style = MaterialTheme.typography.bodyMedium
-                        )
+                        Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("立即播放")
                     }
                 }
             }
-        },
-        dismissButton = {
-            TextButton(onClick = onShowProperties) { Text("查看属性") }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) { Text("取消") }
         }
-    )
+    }
+
+    if (showBatchPlaylistDialog && selectedTracks.isNotEmpty()) {
+        BatchAddToPlaylistDialog(
+            tracks = selectedTracks,
+            repository = repository,
+            showQueueOption = false,
+            onCompleted = {
+                showBatchPlaylistDialog = false
+                selectionMode = false
+                selectedPaths = emptySet()
+            },
+            onDismiss = { showBatchPlaylistDialog = false }
+        )
+    }
 }

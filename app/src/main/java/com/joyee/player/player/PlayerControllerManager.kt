@@ -188,6 +188,24 @@ class PlayerControllerManager(
         persistDefaultQueue(PlaybackStateHolder.state.value.queue)
     }
 
+    fun removeFromQueueIndices(indices: Set<Int>) {
+        val mc = controller ?: return
+        val validDesc = indices.filter { it in 0 until mc.mediaItemCount }.sortedDescending()
+        if (validDesc.isEmpty()) return
+        for (idx in validDesc) {
+            mc.removeMediaItem(idx)
+        }
+        val removedSet = validDesc.toSet()
+        PlaybackStateHolder.update { st ->
+            val remaining = st.queue.filterIndexed { idx, _ -> idx !in removedSet }
+            st.copy(
+                queue = remaining,
+                currentIndex = if (remaining.isEmpty()) -1 else mc.currentMediaItemIndex
+            )
+        }
+        persistDefaultQueue(PlaybackStateHolder.state.value.queue)
+    }
+
     fun moveQueueItem(fromIndex: Int, toIndex: Int) {
         val mc = controller ?: return
         val currentQueue = PlaybackStateHolder.state.value.queue
