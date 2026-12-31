@@ -53,7 +53,7 @@ class FfmpegAudioExtractor(
     private var streamDurationUs: Long = 0L
     private var lastPtsUs: Long = 0L
     private var totalBytesRead: Long = 0L
-    private var nextProgressLogBytes: Long = 256L * 1024L
+    private var loggedFirstChunk: Boolean = false
 
     private val pcmBuffer = ByteArray(PCM_CHUNK_BYTES)
     private val parsableBuffer = ParsableByteArray(pcmBuffer)
@@ -91,12 +91,19 @@ class FfmpegAudioExtractor(
 
         lastPtsUs = ptsHolder[0]
         totalBytesRead += bytesRead
-        if (totalBytesRead >= nextProgressLogBytes) {
+        if (!loggedFirstChunk) {
+            loggedFirstChunk = true
             DebugLogger.d(
                 "FFmpeg",
-                "Decode progress '${filePath.substringAfterLast('/')}' | pts=${lastPtsUs / 1000}ms | bytes=${totalBytesRead / 1024}KB"
+                "First PCM '${filePath.substringAfterLast('/')}' | pts=${lastPtsUs / 1000}ms | chunk=${bytesRead}B"
             )
-            nextProgressLogBytes += if (totalBytesRead < 2L * 1024L * 1024L) 256L * 1024L else 2L * 1024L * 1024L
+        }
+
+        // Advance ExtractorInput slightly so ProgressiveMediaPeriod periodically checks
+        // LoadControl backpressure instead of decoding an entire 75-min lossless album into RAM.
+        val inputLen = input.length
+        if (inputLen > 0L && input.position + INPUT_ADVANCE_STEP_BYTES < inputLen) {
+            runCatching { input.skip(INPUT_ADVANCE_STEP_BYTES) }
         }
 
         parsableBuffer.reset(pcmBuffer, bytesRead)
@@ -152,7 +159,7 @@ class FfmpegAudioExtractor(
         streamDurationUs = info.durationUs
         lastPtsUs = 0L
         totalBytesRead = 0L
-        nextProgressLogBytes = 256L * 1024L
+        loggedFirstChunk = false
 
         val specText = buildString {
             append(info.codecName.uppercase())
@@ -243,5 +250,6 @@ class FfmpegAudioExtractor(
 
     companion object {
         private const val PCM_CHUNK_BYTES = 32 * 1024
+        private const val INPUT_ADVANCE_STEP_BYTES = 512
     }
 }
