@@ -5,6 +5,7 @@ import android.widget.Toast
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -12,6 +13,8 @@ import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -80,7 +83,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
@@ -96,11 +98,16 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -367,6 +374,9 @@ fun JoyeePlayerApp(
                 onOpenFavorites = {
                     reloadFavorites()
                     showFavoritesDialog = true
+                },
+                onOpenNowPlaying = {
+                    scope.launch { pagerState.animateScrollToPage(2) }
                 }
             )
         }
@@ -987,7 +997,8 @@ private fun PersistentPlayerBottomBar(
     onPrevious: () -> Unit,
     onTogglePlayPause: () -> Unit,
     onNext: () -> Unit,
-    onOpenFavorites: () -> Unit
+    onOpenFavorites: () -> Unit,
+    onOpenNowPlaying: () -> Unit
 ) {
     val positionMs by PlaybackStateHolder.positionMs.collectAsState()
 
@@ -996,48 +1007,102 @@ private fun PersistentPlayerBottomBar(
 
     val durationMs = state.durationMs.coerceAtLeast(0L)
     val displayPosMs = if (dragging) dragPosMs.toLong() else positionMs
+    val progress = if (durationMs > 0L) {
+        (displayPosMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
+    } else {
+        0f
+    }
 
-    Surface(tonalElevation = 4.dp, shadowElevation = 6.dp) {
+    Surface(
+        color = Color.Transparent,
+        tonalElevation = 0.dp,
+        shadowElevation = 0.dp
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
-                .padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 14.dp)
+                .padding(start = 12.dp, end = 12.dp, top = 2.dp, bottom = 12.dp)
         ) {
+            HorizontalDivider(
+                thickness = 0.5.dp,
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+            )
+
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 2.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
                     text = formatTimeMs(displayPosMs),
                     style = MaterialTheme.typography.labelSmall,
                     fontFamily = FontFamily.Monospace,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier
                         .clickable { onSeekBy(-5000L) }
-                        .padding(horizontal = 4.dp, vertical = 4.dp)
+                        .padding(horizontal = 4.dp, vertical = 2.dp)
                 )
-                Slider(
-                    value = if (durationMs > 0) displayPosMs.toFloat().coerceIn(0f, durationMs.toFloat()) else 0f,
-                    onValueChange = {
+                SlimSeekBar(
+                    progress = progress,
+                    enabled = durationMs > 0L,
+                    isDragging = dragging,
+                    onScrub = { frac ->
                         dragging = true
-                        dragPosMs = it
+                        dragPosMs = frac * durationMs.toFloat()
                     },
-                    onValueChangeFinished = {
+                    onScrubEnd = { frac ->
                         dragging = false
-                        onSeekTo(dragPosMs.toLong())
+                        onSeekTo((frac * durationMs.toFloat()).toLong())
                     },
-                    valueRange = 0f..(durationMs.coerceAtLeast(1L).toFloat()),
-                    enabled = durationMs > 0,
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(horizontal = 6.dp)
                 )
                 Text(
                     text = formatTimeMs(durationMs),
                     style = MaterialTheme.typography.labelSmall,
                     fontFamily = FontFamily.Monospace,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier
                         .clickable { onSeekBy(5000L) }
-                        .padding(horizontal = 4.dp, vertical = 4.dp)
+                        .padding(horizontal = 4.dp, vertical = 2.dp)
                 )
+            }
+
+            state.currentTrack?.let { track ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable { onOpenNowPlaying() }
+                        .padding(horizontal = 4.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TrackThumbnail(
+                        track = track,
+                        isCurrent = true,
+                        size = 38.dp
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = track.displayName,
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = track.formatCompactSubtitle(),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
             }
 
             Row(
@@ -1056,28 +1121,124 @@ private fun PersistentPlayerBottomBar(
                 }
 
                 IconButton(onClick = onPrevious) {
-                    Icon(Icons.Default.SkipPrevious, contentDescription = "上一曲", modifier = Modifier.size(30.dp))
+                    Icon(Icons.Default.SkipPrevious, contentDescription = "上一曲", modifier = Modifier.size(28.dp))
                 }
 
                 FilledIconButton(
                     onClick = onTogglePlayPause,
-                    modifier = Modifier.size(52.dp)
+                    modifier = Modifier.size(46.dp)
                 ) {
                     Icon(
                         imageVector = if (state.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
                         contentDescription = if (state.isPlaying) "暂停" else "播放",
-                        modifier = Modifier.size(30.dp)
+                        modifier = Modifier.size(26.dp)
                     )
                 }
 
                 IconButton(onClick = onNext) {
-                    Icon(Icons.Default.SkipNext, contentDescription = "下一曲", modifier = Modifier.size(30.dp))
+                    Icon(Icons.Default.SkipNext, contentDescription = "下一曲", modifier = Modifier.size(28.dp))
                 }
 
                 IconButton(onClick = onOpenFavorites) {
                     Icon(Icons.Default.Star, contentDescription = "收藏夹")
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun SlimSeekBar(
+    progress: Float,
+    enabled: Boolean,
+    isDragging: Boolean,
+    onScrub: (Float) -> Unit,
+    onScrubEnd: (Float) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val activeColor = MaterialTheme.colorScheme.primary
+    val inactiveColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.18f)
+    val disabledColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f)
+    val currentEnabled by rememberUpdatedState(enabled)
+    val currentOnScrub by rememberUpdatedState(onScrub)
+    val currentOnScrubEnd by rememberUpdatedState(onScrubEnd)
+    var lastDragFrac by remember { mutableFloatStateOf(progress) }
+
+    Canvas(
+        modifier = modifier
+            .height(22.dp)
+            .pointerInput(Unit) {
+                detectTapGestures { offset ->
+                    if (!currentEnabled || size.width <= 0) return@detectTapGestures
+                    val frac = (offset.x / size.width.toFloat()).coerceIn(0f, 1f)
+                    currentOnScrubEnd(frac)
+                }
+            }
+            .pointerInput(Unit) {
+                detectHorizontalDragGestures(
+                    onDragStart = { offset ->
+                        if (!currentEnabled || size.width <= 0) return@detectHorizontalDragGestures
+                        val frac = (offset.x / size.width.toFloat()).coerceIn(0f, 1f)
+                        lastDragFrac = frac
+                        currentOnScrub(frac)
+                    },
+                    onHorizontalDrag = { change, _ ->
+                        if (!currentEnabled || size.width <= 0) return@detectHorizontalDragGestures
+                        change.consume()
+                        val frac = (change.position.x / size.width.toFloat()).coerceIn(0f, 1f)
+                        lastDragFrac = frac
+                        currentOnScrub(frac)
+                    },
+                    onDragEnd = {
+                        if (!currentEnabled) return@detectHorizontalDragGestures
+                        currentOnScrubEnd(lastDragFrac)
+                    },
+                    onDragCancel = {
+                        if (!currentEnabled) return@detectHorizontalDragGestures
+                        currentOnScrubEnd(lastDragFrac)
+                    }
+                )
+            }
+    ) {
+        val centerY = size.height / 2f
+        val trackStroke = 2.5.dp.toPx()
+        val thumbRadius = if (isDragging) 6.dp.toPx() else 4.5.dp.toPx()
+        val startX = thumbRadius
+        val endX = (size.width - thumbRadius).coerceAtLeast(startX)
+        val span = (endX - startX).coerceAtLeast(0f)
+        val thumbX = startX + span * progress.coerceIn(0f, 1f)
+
+        drawLine(
+            color = if (enabled) inactiveColor else disabledColor,
+            start = Offset(startX, centerY),
+            end = Offset(endX, centerY),
+            strokeWidth = trackStroke,
+            cap = StrokeCap.Round
+        )
+
+        if (enabled && thumbX > startX) {
+            drawLine(
+                color = activeColor,
+                start = Offset(startX, centerY),
+                end = Offset(thumbX, centerY),
+                strokeWidth = trackStroke,
+                cap = StrokeCap.Round
+            )
+        }
+
+        if (enabled) {
+            if (isDragging) {
+                drawCircle(
+                    color = activeColor.copy(alpha = 0.22f),
+                    radius = thumbRadius + 4.dp.toPx(),
+                    center = Offset(thumbX, centerY)
+                )
+            }
+            drawCircle(
+                color = activeColor,
+                radius = thumbRadius,
+                center = Offset(thumbX, centerY)
+            )
         }
     }
 }
