@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.os.Environment
 import android.util.LruCache
+import com.joyee.player.cue.CueParser
 import com.joyee.player.data.FolderSortOrder
 import com.joyee.player.data.PlaylistRepository
 import com.joyee.player.model.TrackItem
@@ -11,11 +12,13 @@ import com.joyee.player.nativebridge.AudioDecoderBridge
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.Collections
+import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 
 data class FolderBrowseResult(
@@ -23,6 +26,10 @@ data class FolderBrowseResult(
     val directories: List<File>,
     val cueFiles: List<File> = emptyList(),
     val audioTracks: List<TrackItem>,
+    val isRecursive: Boolean = false,
+    val isScanning: Boolean = false,
+    val recursiveCapped: Boolean = false,
+    val skippedSmallFiles: Int = 0,
     val error: String? = null
 )
 
@@ -42,6 +49,18 @@ object AudioFileScanner {
     private const val MAX_THUMB_CACHE_KB = 6 * 1024
     private const val MAX_NOTIF_CACHE_KB = 2 * 1024
     private const val MAX_COVER_FILE_BYTES = 32L * 1024L * 1024L
+
+    const val MAX_RECURSIVE_DEPTH = 8
+    const val MAX_RECURSIVE_TRACKS = 5000
+    const val MIN_RECURSIVE_AUDIO_BYTES = 256L * 1024L
+    const val MAX_RECURSIVE_EAGER_PROBE = 120
+
+    private val ignoredRecursiveDirNames = setOf(
+        "\$recycle.bin",
+        "system volume information",
+        "lost.dir",
+        "thumbnails"
+    )
 
     private val artworkCache = object : LruCache<String, Bitmap>(MAX_ARTWORK_CACHE_KB) {
         override fun sizeOf(key: String, value: Bitmap): Int = (value.allocationByteCount / 1024).coerceAtLeast(1)
@@ -82,32 +101,234 @@ object AudioFileScanner {
         sortOrder: FolderSortOrder = FolderSortOrder.NAME_ASC
     ): FolderBrowseResult = withContext(Dispatchers.IO) {
         if (!dir.exists() || !dir.isDirectory) {
-            return@withContext FolderBrowseResult(dir, emptyList(), emptyList(), emptyList(), "目录不存在: ${dir.absolutePath}")
+            return@withContext FolderBrowseResult(
+                currentDir = dir,
+                directories = emptyList(),
+                cueFiles = emptyList(),
+                audioTracks = emptyList(),
+                error = "目录不存在: ${dir.absolutePath}"
+            )
         }
         val children = dir.listFiles()
-            ?: return@withContext FolderBrowseResult(dir, emptyList(), emptyList(), emptyList(), "无法读取目录（请确认已授予文件访问权限）")
+            ?: return@withContext FolderBrowseResult(
+                currentDir = dir,
+                directories = emptyList(),
+                cueFiles = emptyList(),
+                audioTracks = emptyList(),
+                error = "无法读取目录（请确认已授予文件访问权限）"
+            )
 
-        val dirComparator: Comparator<File> = when (sortOrder) {
-            FolderSortOrder.NAME_ASC -> compareBy(String.CASE_INSENSITIVE_ORDER) { it.name }
-            FolderSortOrder.NAME_DESC -> compareByDescending(String.CASE_INSENSITIVE_ORDER) { it.name }
-            FolderSortOrder.MODIFIED_DESC -> compareByDescending<File> { it.lastModified() }
-                .thenBy(String.CASE_INSENSITIVE_ORDER) { it.name }
-        }
+        val dirComparator = fileComparator(sortOrder)
 
         val dirs = children
             .filter { it.isDirectory && !it.name.startsWith(".") }
             .sortedWith(dirComparator)
 
         val cues = children
-            .filter { isCueFile(it) }
+            .filter { !it.name.startsWith(".") && isCueFile(it) }
             .sortedWith(dirComparator)
 
         val tracks = children
-            .filter { isSupportedAudio(it) }
+            .filter { !it.name.startsWith(".") && isSupportedAudio(it) }
             .sortedWith(dirComparator)
             .map { TrackItem.fromFile(it) }
 
         FolderBrowseResult(dir, dirs, cues, tracks)
+    }
+
+    private fun fileComparator(sortOrder: FolderSortOrder): Comparator<File> = when (sortOrder) {
+        FolderSortOrder.NAME_ASC -> compareBy(String.CASE_INSENSITIVE_ORDER) { it.name }
+        FolderSortOrder.NAME_DESC -> compareByDescending(String.CASE_INSENSITIVE_ORDER) { it.name }
+        FolderSortOrder.MODIFIED_DESC -> compareByDescending<File> { it.lastModified() }
+            .thenBy(String.CASE_INSENSITIVE_ORDER) { it.name }
+    }
+
+    private fun shouldSkipRecursiveDir(dir: File): Boolean {
+        val name = dir.name
+        if (name.startsWith(".")) return true
+        if (name.lowercase(Locale.US) in ignoredRecursiveDirNames) return true
+        if (name.equals("Android", ignoreCase = true)) {
+            if (File(dir, "data").isDirectory || File(dir, "obb").isDirectory) return true
+        }
+        return false
+    }
+
+    private data class FolderTrackBlock(
+        val relPath: String,
+        val latestModified: Long,
+        val tracks: List<TrackItem>
+    )
+
+    suspend fun listRecursive(
+        rootDir: File,
+        sortOrder: FolderSortOrder = FolderSortOrder.NAME_ASC
+    ): FolderBrowseResult = withContext(Dispatchers.IO) {
+        if (!rootDir.exists() || !rootDir.isDirectory) {
+            return@withContext FolderBrowseResult(
+                currentDir = rootDir,
+                directories = emptyList(),
+                cueFiles = emptyList(),
+                audioTracks = emptyList(),
+                isRecursive = true,
+                error = "目录不存在: ${rootDir.absolutePath}"
+            )
+        }
+        val rootChildren = rootDir.listFiles()
+            ?: return@withContext FolderBrowseResult(
+                currentDir = rootDir,
+                directories = emptyList(),
+                cueFiles = emptyList(),
+                audioTracks = emptyList(),
+                isRecursive = true,
+                error = "无法读取目录（请确认已授予文件访问权限）"
+            )
+
+        val rootPrefix = rootDir.absolutePath.trimEnd('/', '\\') + File.separator
+        val stack = ArrayDeque<Pair<File, Int>>()
+        stack.addLast(rootDir to 0)
+        val visitedCanonical = HashSet<String>()
+        val blocks = mutableListOf<FolderTrackBlock>()
+        val standaloneComparator = fileComparator(sortOrder)
+
+        var totalTracks = 0
+        var capped = false
+        var skippedSmall = 0
+
+        while (stack.isNotEmpty() && !capped) {
+            currentCoroutineContext().ensureActive()
+            val (dir, depth) = stack.removeLast()
+            val canonical = runCatching { dir.canonicalPath }.getOrDefault(dir.absolutePath)
+            if (!visitedCanonical.add(canonical)) continue
+
+            val children = if (dir === rootDir) rootChildren else (dir.listFiles() ?: continue)
+
+            if (depth < MAX_RECURSIVE_DEPTH) {
+                val subDirs = children
+                    .filter { it.isDirectory && !shouldSkipRecursiveDir(it) }
+                    .sortedWith(compareByDescending(String.CASE_INSENSITIVE_ORDER) { it.name })
+                for (sub in subDirs) {
+                    stack.addLast(sub to (depth + 1))
+                }
+            }
+
+            // Prefer UTF-named CUE sheets first when a folder contains both GBK and UTF-8 CUEs
+            val cues = children
+                .filter { !it.name.startsWith(".") && isCueFile(it) }
+                .sortedWith(
+                    compareBy<File> { if (it.name.contains("utf", ignoreCase = true)) 0 else 1 }
+                        .thenWith(standaloneComparator)
+                )
+
+            val audioFiles = children
+                .filter { !it.name.startsWith(".") && isSupportedAudio(it) }
+                .sortedWith(standaloneComparator)
+
+            if (cues.isEmpty() && audioFiles.isEmpty()) continue
+
+            val claimedImagePaths = HashSet<String>()
+            val smallCheckedPaths = HashSet<String>()
+            val multiFileCueMeta = HashMap<String, TrackItem>()
+            val folderItems = mutableListOf<Pair<Long, List<TrackItem>>>()
+
+            for (cue in cues) {
+                val parsed = CueParser.parse(cue, forcedCharset = "AUTO", allowLargestFallback = false)
+                if (parsed.error != null || parsed.tracks.isEmpty()) continue
+
+                val splitsImage = parsed.tracks.any { it.isCueTrack }
+                if (splitsImage) {
+                    val validTracks = mutableListOf<TrackItem>()
+                    for (t in parsed.tracks) {
+                        if (t.filePath in claimedImagePaths) continue
+                        if (t.fileSizeBytes < MIN_RECURSIVE_AUDIO_BYTES) {
+                            if (smallCheckedPaths.add(t.filePath)) skippedSmall++
+                            continue
+                        }
+                        validTracks += t
+                    }
+                    if (validTracks.isNotEmpty()) {
+                        validTracks.forEach { claimedImagePaths.add(it.filePath) }
+                        val mtime = validTracks.maxOfOrNull {
+                            runCatching { File(it.filePath).lastModified() }.getOrDefault(0L)
+                        } ?: cue.lastModified()
+                        folderItems += mtime to validTracks
+                    }
+                } else {
+                    for (t in parsed.tracks) {
+                        multiFileCueMeta.putIfAbsent(t.filePath, t)
+                    }
+                }
+            }
+
+            for (f in audioFiles) {
+                val path = f.absolutePath
+                if (path in claimedImagePaths) continue
+                val size = runCatching { f.length() }.getOrDefault(0L)
+                if (size < MIN_RECURSIVE_AUDIO_BYTES) {
+                    if (smallCheckedPaths.add(path)) skippedSmall++
+                    continue
+                }
+                var item = TrackItem.fromFile(f, knownSizeBytes = size)
+                multiFileCueMeta[path]?.let { cueMeta ->
+                    item = item.copy(
+                        title = cueMeta.title.ifBlank { item.title },
+                        artist = cueMeta.artist,
+                        album = cueMeta.album
+                    )
+                }
+                folderItems += f.lastModified() to listOf(item)
+            }
+
+            if (folderItems.isEmpty()) continue
+
+            val orderedUnits = if (sortOrder == FolderSortOrder.MODIFIED_DESC) {
+                folderItems.sortedByDescending { it.first }
+            } else {
+                folderItems
+            }
+
+            val folderTracks = mutableListOf<TrackItem>()
+            for ((_, unitTracks) in orderedUnits) {
+                for (tr in unitTracks) {
+                    if (totalTracks >= MAX_RECURSIVE_TRACKS) {
+                        capped = true
+                        break
+                    }
+                    folderTracks += tr
+                    totalTracks++
+                }
+                if (capped) break
+            }
+
+            if (folderTracks.isNotEmpty()) {
+                val abs = dir.absolutePath
+                val relPath = if (abs.startsWith(rootPrefix)) {
+                    abs.removePrefix(rootPrefix).replace('\\', '/')
+                } else {
+                    ""
+                }
+                val latestMod = folderItems.maxOfOrNull { it.first } ?: 0L
+                blocks += FolderTrackBlock(relPath, latestMod, folderTracks)
+            }
+        }
+
+        val sortedBlocks = when (sortOrder) {
+            FolderSortOrder.NAME_ASC -> blocks.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.relPath })
+            FolderSortOrder.NAME_DESC -> blocks.sortedWith(compareByDescending(String.CASE_INSENSITIVE_ORDER) { it.relPath })
+            FolderSortOrder.MODIFIED_DESC -> blocks.sortedWith(
+                compareByDescending<FolderTrackBlock> { it.latestModified }
+                    .thenBy(String.CASE_INSENSITIVE_ORDER) { it.relPath }
+            )
+        }
+
+        FolderBrowseResult(
+            currentDir = rootDir,
+            directories = emptyList(),
+            cueFiles = emptyList(),
+            audioTracks = sortedBlocks.flatMap { it.tracks },
+            isRecursive = true,
+            recursiveCapped = capped,
+            skippedSmallFiles = skippedSmall
+        )
     }
 
     suspend fun searchRecursive(
@@ -237,8 +458,11 @@ object AudioFileScanner {
     ) = withContext(probeDispatcher) {
         val pendingByPath = linkedMapOf<String, TrackItem>()
         for (t in tracks) {
-            if (!t.metadataLoaded && t.filePath !in pendingByPath) {
-                pendingByPath[t.filePath] = t
+            if (!t.metadataLoaded) {
+                val existing = pendingByPath[t.filePath]
+                if (existing == null || (existing.isCueTrack && !t.isCueTrack)) {
+                    pendingByPath[t.filePath] = t
+                }
             }
         }
         if (pendingByPath.isEmpty()) return@withContext

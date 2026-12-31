@@ -23,7 +23,11 @@ object CueParser {
     private const val MAX_CUE_BYTES = 2L * 1024L * 1024L
     val supportedCharsets = listOf("AUTO", "UTF-8", "GB18030", "Big5", "Shift_JIS", "UTF-16")
 
-    fun parse(cueFile: File, forcedCharset: String = "AUTO"): CueParseResult {
+    fun parse(
+        cueFile: File,
+        forcedCharset: String = "AUTO",
+        allowLargestFallback: Boolean = true
+    ): CueParseResult {
         if (!cueFile.exists() || !cueFile.isFile) {
             return CueParseResult(cueFile, forcedCharset, "", "", emptyList(), "CUE 文件不存在")
         }
@@ -34,7 +38,7 @@ object CueParser {
             return CueParseResult(cueFile, forcedCharset, "", "", emptyList(), "读取失败: ${it.message}")
         }
         val (text, detectedCharset) = decodeBytes(rawBytes, forcedCharset)
-        return parseText(cueFile, text, detectedCharset)
+        return parseText(cueFile, text, detectedCharset, allowLargestFallback)
     }
 
     private fun decodeBytes(bytes: ByteArray, forcedCharset: String): Pair<String, String> {
@@ -78,7 +82,12 @@ object CueParser {
         var fileRef: String = ""
     )
 
-    private fun parseText(cueFile: File, content: String, charsetName: String): CueParseResult {
+    private fun parseText(
+        cueFile: File,
+        content: String,
+        charsetName: String,
+        allowLargestFallback: Boolean
+    ): CueParseResult {
         var albumTitle = ""
         var albumPerformer = ""
         var currentFileRef = ""
@@ -141,13 +150,17 @@ object CueParser {
 
         val parentDir = cueFile.parentFile ?: File("/")
         val resolvedFiles = mutableMapOf<String, File?>()
+        val fileSizes = mutableMapOf<String, Long>()
 
         val resultTracks = mutableListOf<TrackItem>()
         for (i in rawTracks.indices) {
             val rt = rawTracks[i]
             val audioFile = resolvedFiles.getOrPut(rt.fileRef) {
-                resolveAudioFile(parentDir, cueFile, rt.fileRef)
+                resolveAudioFile(parentDir, cueFile, rt.fileRef, allowLargestFallback)
             } ?: continue
+            val audioSize = fileSizes.getOrPut(audioFile.absolutePath) {
+                runCatching { audioFile.length() }.getOrDefault(0L)
+            }
 
             val startMs = rt.index01Ms.coerceAtLeast(0L)
             val nextTrack = rawTracks.getOrNull(i + 1)
@@ -171,7 +184,8 @@ object CueParser {
                 durationMs = durationMs,
                 startMs = startMs,
                 endMs = endMs,
-                cueEncoding = charsetName
+                cueEncoding = charsetName,
+                fileSizeBytes = audioSize
             )
         }
 
@@ -193,18 +207,24 @@ object CueParser {
         return CueParseResult(cueFile, charsetName, albumTitle, albumPerformer, resultTracks)
     }
 
-    private fun resolveAudioFile(parentDir: File, cueFile: File, fileRef: String): File? {
+    private fun resolveAudioFile(
+        parentDir: File,
+        cueFile: File,
+        fileRef: String,
+        allowLargestFallback: Boolean
+    ): File? {
+        val candidates by lazy {
+            parentDir.listFiles().orEmpty().filter { AudioFileScanner.isSupportedAudio(it) }
+        }
         if (fileRef.isNotBlank()) {
             val exact = File(parentDir, fileRef)
-            if (exact.exists() && exact.isFile) return exact
+            if (exact.exists() && exact.isFile && AudioFileScanner.isSupportedAudio(exact)) return exact
 
             // Same stem, different lossless extension (common when .wav in CUE was compressed to .ape/.flac)
             val stem = fileRef.substringBeforeLast('.')
-            val candidates = parentDir.listFiles().orEmpty().filter { AudioFileScanner.isSupportedAudio(it) }
             candidates.firstOrNull { it.nameWithoutExtension.equals(stem, ignoreCase = true) }?.let { return it }
         }
 
-        val candidates = parentDir.listFiles().orEmpty().filter { AudioFileScanner.isSupportedAudio(it) }
         // Match cue file's own stem
         candidates.firstOrNull {
             it.nameWithoutExtension.equals(cueFile.nameWithoutExtension, ignoreCase = true)
@@ -213,8 +233,8 @@ object CueParser {
         // If only one audio file exists in folder, use it
         if (candidates.size == 1) return candidates.first()
 
-        // Largest audio file as last resort
-        return candidates.maxByOrNull { it.length() }
+        // Largest audio file as last resort (disabled during automatic recursive scan to avoid false binding)
+        return if (allowLargestFallback) candidates.maxByOrNull { it.length() } else null
     }
 
     private fun extractQuotedOrFirstArg(s: String): String {

@@ -22,9 +22,11 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
+import androidx.compose.material.icons.filled.AccountTree
 import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Folder
@@ -38,6 +40,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -74,13 +77,14 @@ fun FolderBrowserTab(
     browseResult: FolderBrowseResult,
     sortOrder: FolderSortOrder,
     isFavorite: Boolean,
-    currentPlayingPath: String?,
+    currentTrack: TrackItem?,
     repository: PlaylistRepository,
     locateRequestNonce: Int,
     lastHandledLocateNonce: Int,
     onLocateHandled: (Int) -> Unit,
     onSelectionModeChange: (Boolean) -> Unit,
     onGoUp: () -> Unit,
+    onToggleRecursive: () -> Unit,
     onCycleSortOrder: () -> Unit,
     onToggleFavorite: () -> Unit,
     onOpenDir: (File) -> Unit,
@@ -93,17 +97,28 @@ fun FolderBrowserTab(
     val listState = rememberLazyListState()
 
     var selectionMode by remember { mutableStateOf(false) }
-    var selectedPaths by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var selectedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var showBatchPlaylistDialog by remember { mutableStateOf(false) }
 
-    LaunchedEffect(browseResult.currentDir.absolutePath) {
-        selectionMode = false
-        selectedPaths = emptySet()
+    fun isTrackCurrent(track: TrackItem): Boolean {
+        val cur = currentTrack ?: return false
+        if (track.isSamePlaybackTarget(cur)) return true
+        return !browseResult.isRecursive && !track.isCueTrack && track.filePath == cur.filePath
     }
 
-    LaunchedEffect(locateRequestNonce, browseResult, currentPlayingPath) {
-        if (locateRequestNonce <= lastHandledLocateNonce || currentPlayingPath == null) return@LaunchedEffect
-        val audioIndex = browseResult.audioTracks.indexOfFirst { it.filePath == currentPlayingPath }
+    LaunchedEffect(browseResult.currentDir.absolutePath, browseResult.isRecursive) {
+        selectionMode = false
+        selectedIds = emptySet()
+        if (locateRequestNonce <= lastHandledLocateNonce) {
+            listState.scrollToItem(0)
+        }
+    }
+
+    LaunchedEffect(locateRequestNonce, browseResult, currentTrack?.id, currentTrack?.filePath) {
+        if (locateRequestNonce <= lastHandledLocateNonce || currentTrack == null || browseResult.isScanning) {
+            return@LaunchedEffect
+        }
+        val audioIndex = browseResult.audioTracks.indexOfFirst { isTrackCurrent(it) }
         if (audioIndex >= 0) {
             onLocateHandled(locateRequestNonce)
             val targetItemIndex = browseResult.directories.size + browseResult.cueFiles.size + audioIndex
@@ -120,9 +135,13 @@ fun FolderBrowserTab(
         onDispose { onSelectionModeChange(false) }
     }
 
-    BackHandler(enabled = selectionMode) {
-        selectionMode = false
-        selectedPaths = emptySet()
+    BackHandler(enabled = selectionMode || browseResult.isRecursive) {
+        if (selectionMode) {
+            selectionMode = false
+            selectedIds = emptySet()
+        } else {
+            onToggleRecursive()
+        }
     }
 
     if (!hasStoragePermission) {
@@ -161,11 +180,14 @@ fun FolderBrowserTab(
         return
     }
 
-    val selectedTracks = remember(browseResult.audioTracks, selectedPaths) {
-        browseResult.audioTracks.filter { it.filePath in selectedPaths }
+    val selectedTracks = remember(browseResult.audioTracks, selectedIds) {
+        browseResult.audioTracks.filter { it.id in selectedIds }
     }
     val allSelected = browseResult.audioTracks.isNotEmpty() &&
         selectedTracks.size == browseResult.audioTracks.size
+    val rootPrefix = remember(browseResult.currentDir.absolutePath) {
+        browseResult.currentDir.absolutePath.trimEnd('/', '\\') + File.separator
+    }
 
     Column(modifier = Modifier.fillMaxSize()) {
         if (selectionMode) {
@@ -179,7 +201,7 @@ fun FolderBrowserTab(
                 IconButton(
                     onClick = {
                         selectionMode = false
-                        selectedPaths = emptySet()
+                        selectedIds = emptySet()
                     }
                 ) {
                     Icon(Icons.Default.Close, contentDescription = "退出多选")
@@ -199,10 +221,10 @@ fun FolderBrowserTab(
                 }
                 TextButton(
                     onClick = {
-                        selectedPaths = if (allSelected) {
+                        selectedIds = if (allSelected) {
                             emptySet()
                         } else {
-                            browseResult.audioTracks.map { it.filePath }.toSet()
+                            browseResult.audioTracks.map { it.id }.toSet()
                         }
                     }
                 ) {
@@ -210,6 +232,21 @@ fun FolderBrowserTab(
                 }
             }
         } else {
+            val statusSummary = when {
+                browseResult.isScanning -> "正在递归扫描子目录..."
+                browseResult.isRecursive -> buildString {
+                    append("递归展开 · ${browseResult.audioTracks.size} 首")
+                    if (browseResult.recursiveCapped) append("（已达上限）")
+                    if (browseResult.skippedSmallFiles > 0) append(" · 略过 ${browseResult.skippedSmallFiles} 个小文件")
+                }
+                else -> "${browseResult.directories.size} 个文件夹 · ${browseResult.audioTracks.size} 首歌曲"
+            }
+            val canToggleRecursive = browseResult.isRecursive ||
+                browseResult.isScanning ||
+                browseResult.directories.isNotEmpty() ||
+                browseResult.cueFiles.isNotEmpty() ||
+                browseResult.audioTracks.isNotEmpty()
+
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -220,29 +257,44 @@ fun FolderBrowserTab(
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回上级")
                 }
                 Text(
-                    text = "${browseResult.directories.size} 个文件夹 · ${browseResult.audioTracks.size} 首歌曲",
+                    text = statusSummary,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = if (browseResult.isRecursive) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontWeight = if (browseResult.isRecursive) FontWeight.Medium else FontWeight.Normal,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
                 IconButton(
-                    onClick = {
-                        if (browseResult.audioTracks.isNotEmpty()) {
-                            onPlayTrack(browseResult.audioTracks, 0)
-                        }
-                    },
-                    enabled = browseResult.audioTracks.isNotEmpty()
+                    onClick = onToggleRecursive,
+                    enabled = canToggleRecursive
                 ) {
-                    Icon(Icons.Default.PlayArrow, contentDescription = "播放当前目录全部歌曲")
+                    if (browseResult.isRecursive) {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.primaryContainer
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.AccountTree,
+                                contentDescription = "退出递归展开",
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.padding(6.dp)
+                            )
+                        }
+                    } else {
+                        Icon(
+                            imageVector = Icons.Default.AccountTree,
+                            contentDescription = "递归展开子目录所有音乐"
+                        )
+                    }
                 }
                 IconButton(
                     onClick = {
                         selectionMode = true
-                        selectedPaths = emptySet()
+                        selectedIds = emptySet()
                     },
-                    enabled = browseResult.audioTracks.isNotEmpty()
+                    enabled = !browseResult.isScanning && browseResult.audioTracks.isNotEmpty()
                 ) {
                     Icon(Icons.Default.Checklist, contentDescription = "多选歌曲")
                 }
@@ -268,16 +320,47 @@ fun FolderBrowserTab(
                     .weight(1f)
                     .padding(16.dp)
             )
-        } else if (browseResult.directories.isEmpty() && browseResult.cueFiles.isEmpty() && browseResult.audioTracks.isEmpty()) {
+        } else if (browseResult.isScanning && browseResult.audioTracks.isEmpty()) {
             Box(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth(),
                 contentAlignment = Alignment.Center
             ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    CircularProgressIndicator(modifier = Modifier.size(32.dp), strokeWidth = 3.dp)
+                    Text(
+                        text = "正在扫描子目录与 CUE 分轨（最多 8 层）...",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        } else if (browseResult.directories.isEmpty() && browseResult.cueFiles.isEmpty() && browseResult.audioTracks.isEmpty()) {
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                val emptyText = if (browseResult.isRecursive) {
+                    buildString {
+                        append("子目录中未找到可播放的音频文件")
+                        if (browseResult.skippedSmallFiles > 0) {
+                            append("\n（已过滤 ${browseResult.skippedSmallFiles} 个小于 256 KB 的小文件）")
+                        }
+                    }
+                } else {
+                    "当前目录没有子文件夹或支持的音频文件"
+                }
                 Text(
-                    text = "当前目录没有子文件夹或支持的音频文件",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    text = emptyText,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center
                 )
             }
         } else {
@@ -345,15 +428,32 @@ fun FolderBrowserTab(
                     HorizontalDivider(thickness = 0.5.dp)
                 }
 
-                itemsIndexed(browseResult.audioTracks, key = { _, item -> item.filePath }) { index, track ->
-                    val isCurrent = track.filePath == currentPlayingPath
-                    val isSelected = selectionMode && track.filePath in selectedPaths
+                itemsIndexed(browseResult.audioTracks, key = { _, item -> item.id }) { index, track ->
+                    val isCurrent = isTrackCurrent(track)
+                    val isSelected = selectionMode && track.id in selectedIds
                     val toggleSelection = {
-                        selectedPaths = if (track.filePath in selectedPaths) {
-                            selectedPaths - track.filePath
+                        selectedIds = if (track.id in selectedIds) {
+                            selectedIds - track.id
                         } else {
-                            selectedPaths + track.filePath
+                            selectedIds + track.id
                         }
+                    }
+                    val parentAbs = track.file.parent ?: ""
+                    val relDir = if (browseResult.isRecursive && parentAbs.startsWith(rootPrefix)) {
+                        parentAbs.removePrefix(rootPrefix).replace('\\', '/')
+                    } else {
+                        ""
+                    }
+                    val baseSubtitle = if (isCurrent) track.formatListSubtitle() else track.formatCompactSubtitle()
+                    val rowSubtitle = buildString {
+                        if (relDir.isNotEmpty()) {
+                            append(relDir)
+                            append(" · ")
+                        }
+                        if (track.isCueTrack) {
+                            append("CUE · ")
+                        }
+                        append(baseSubtitle)
                     }
                     Row(
                         modifier = Modifier
@@ -376,7 +476,7 @@ fun FolderBrowserTab(
                                 onLongClick = {
                                     if (!selectionMode) {
                                         selectionMode = true
-                                        selectedPaths = setOf(track.filePath)
+                                        selectedIds = setOf(track.id)
                                     } else {
                                         toggleSelection()
                                     }
@@ -411,7 +511,7 @@ fun FolderBrowserTab(
                             )
                             Spacer(Modifier.height(2.dp))
                             Text(
-                                text = if (isCurrent) track.formatListSubtitle() else track.formatCompactSubtitle(),
+                                text = rowSubtitle,
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
@@ -456,7 +556,7 @@ fun FolderBrowserTab(
                             ).show()
                             if (added >= 0) {
                                 selectionMode = false
-                                selectedPaths = emptySet()
+                                selectedIds = emptySet()
                             }
                         },
                         enabled = hasSelection
@@ -469,7 +569,7 @@ fun FolderBrowserTab(
                         onClick = {
                             onPlayTrack(selectedTracks, 0)
                             selectionMode = false
-                            selectedPaths = emptySet()
+                            selectedIds = emptySet()
                         },
                         enabled = hasSelection
                     ) {
@@ -490,7 +590,7 @@ fun FolderBrowserTab(
             onCompleted = {
                 showBatchPlaylistDialog = false
                 selectionMode = false
-                selectedPaths = emptySet()
+                selectedIds = emptySet()
             },
             onDismiss = { showBatchPlaylistDialog = false }
         )

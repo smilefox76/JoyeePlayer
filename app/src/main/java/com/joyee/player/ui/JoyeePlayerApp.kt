@@ -102,6 +102,7 @@ fun JoyeePlayerApp(
     var isCurrentDirFavorite by remember { mutableStateOf(false) }
     var sortOrder by remember { mutableStateOf(preferences.folderSortOrder) }
     var fontScaleOption by remember { mutableStateOf(preferences.fontScaleOption) }
+    var recursiveFolderMode by remember { mutableStateOf(false) }
 
     var showFavoritesDialog by remember { mutableStateOf(false) }
     var showDebugDialog by remember { mutableStateOf(false) }
@@ -121,32 +122,74 @@ fun JoyeePlayerApp(
     var propertyTrack by remember { mutableStateOf<TrackItem?>(null) }
     var dirProbeJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
 
-    fun reloadDirectory(target: File, order: FolderSortOrder = sortOrder) {
+    fun reloadDirectory(
+        target: File,
+        order: FolderSortOrder = sortOrder,
+        recursive: Boolean = recursiveFolderMode
+    ) {
         currentDir = target
+        recursiveFolderMode = recursive
         preferences.lastDirPath = target.absolutePath
         dirProbeJob?.cancel()
+        if (recursive) {
+            val keepOldTracks = browseResult.currentDir.absolutePath == target.absolutePath && browseResult.isRecursive
+            browseResult = browseResult.copy(
+                currentDir = target,
+                directories = emptyList(),
+                cueFiles = emptyList(),
+                audioTracks = if (keepOldTracks) browseResult.audioTracks else emptyList(),
+                isRecursive = true,
+                isScanning = true,
+                error = null
+            )
+        } else if (browseResult.isRecursive || browseResult.isScanning) {
+            browseResult = browseResult.copy(
+                currentDir = target,
+                audioTracks = emptyList(),
+                isRecursive = false,
+                isScanning = false,
+                recursiveCapped = false,
+                skippedSmallFiles = 0,
+                error = null
+            )
+        }
         dirProbeJob = scope.launch {
-            val raw = AudioFileScanner.listDirectory(target, order)
+            val raw = if (recursive) {
+                AudioFileScanner.listRecursive(target, order)
+            } else {
+                AudioFileScanner.listDirectory(target, order)
+            }
             val enrichedFromCache = withContext(Dispatchers.IO) {
                 repository.enrichTracksFromCache(raw.audioTracks)
             }
-            browseResult = raw.copy(audioTracks = enrichedFromCache)
+            if (currentDir.absolutePath != target.absolutePath || recursiveFolderMode != recursive) {
+                return@launch
+            }
+            browseResult = raw.copy(audioTracks = enrichedFromCache, isScanning = false)
             isCurrentDirFavorite = withContext(Dispatchers.IO) {
                 repository.isFavoriteFolder(target.absolutePath)
             }
             DebugLogger.d(
                 "Scanner",
-                "Dir '${target.name}' (${order.name}): ${raw.directories.size} dirs, ${enrichedFromCache.size} tracks"
+                "Dir '${target.name}' (${order.name}, recursive=$recursive): ${raw.directories.size} dirs, ${enrichedFromCache.size} tracks"
             )
+            val probeCandidates = if (recursive) {
+                enrichedFromCache
+                    .filter { !it.metadataLoaded }
+                    .take(AudioFileScanner.MAX_RECURSIVE_EAGER_PROBE)
+            } else {
+                enrichedFromCache
+            }
             AudioFileScanner.probeTracksInBatches(
-                tracks = enrichedFromCache,
+                tracks = probeCandidates,
                 repository = repository,
-                batchSize = 6
+                batchSize = if (recursive) 10 else 6
             ) { updatedMap ->
-                if (currentDir.absolutePath == target.absolutePath) {
+                if (currentDir.absolutePath == target.absolutePath && recursiveFolderMode == recursive) {
                     browseResult = browseResult.copy(
                         audioTracks = browseResult.audioTracks.map { item ->
-                            updatedMap[item.filePath] ?: item
+                            val probed = updatedMap[item.filePath] ?: return@map item
+                            item.mergeProbedMetadata(probed)
                         }
                     )
                 }
@@ -186,7 +229,7 @@ fun JoyeePlayerApp(
                     Column(
                         modifier = Modifier.clickable {
                             currentDir.parentFile?.let { parent ->
-                                if (parent.canRead()) reloadDirectory(parent)
+                                if (parent.canRead()) reloadDirectory(parent, recursive = false)
                             }
                         }
                     ) {
@@ -286,12 +329,18 @@ fun JoyeePlayerApp(
                                     showOverflowMenu = false
                                     when (pagerState.currentPage) {
                                         0 -> {
-                                            val parent = currentTrack?.file?.parentFile
-                                            if (parent != null && parent.exists()) {
-                                                if (currentDir.absolutePath != parent.absolutePath) {
-                                                    reloadDirectory(parent)
-                                                }
+                                            val inCurrentList = currentTrack != null && browseResult.audioTracks.any { t ->
+                                                t.isSamePlaybackTarget(currentTrack) ||
+                                                    (!browseResult.isRecursive && !t.isCueTrack && t.filePath == currentTrack.filePath)
+                                            }
+                                            if (inCurrentList) {
                                                 folderLocateNonce++
+                                            } else {
+                                                val parent = currentTrack?.file?.parentFile
+                                                if (parent != null && parent.exists()) {
+                                                    reloadDirectory(parent, recursive = false)
+                                                    folderLocateNonce++
+                                                }
                                             }
                                         }
                                         1 -> queueLocateNonce++
@@ -384,7 +433,7 @@ fun JoyeePlayerApp(
                         browseResult = browseResult,
                         sortOrder = sortOrder,
                         isFavorite = isCurrentDirFavorite,
-                        currentPlayingPath = playbackState.currentTrack?.filePath,
+                        currentTrack = playbackState.currentTrack,
                         repository = repository,
                         locateRequestNonce = folderLocateNonce,
                         lastHandledLocateNonce = folderLocateHandled,
@@ -392,15 +441,18 @@ fun JoyeePlayerApp(
                         onSelectionModeChange = { folderSelecting = it },
                         onGoUp = {
                             currentDir.parentFile?.let { parent ->
-                                if (parent.canRead()) reloadDirectory(parent)
+                                if (parent.canRead()) reloadDirectory(parent, recursive = false)
                             }
+                        },
+                        onToggleRecursive = {
+                            reloadDirectory(currentDir, sortOrder, recursive = !recursiveFolderMode)
                         },
                         onCycleSortOrder = {
                             val entries = FolderSortOrder.entries
                             val next = entries[(sortOrder.ordinal + 1) % entries.size]
                             sortOrder = next
                             preferences.folderSortOrder = next
-                            reloadDirectory(currentDir, next)
+                            reloadDirectory(currentDir, next, recursive = recursiveFolderMode)
                         },
                         onToggleFavorite = {
                             scope.launch {
@@ -412,7 +464,7 @@ fun JoyeePlayerApp(
                                 DebugLogger.i("Favorites", "${if (added) "Added" else "Removed"}: ${currentDir.absolutePath}")
                             }
                         },
-                        onOpenDir = { dir -> reloadDirectory(dir) },
+                        onOpenDir = { dir -> reloadDirectory(dir, recursive = false) },
                         onOpenCue = { cue -> activeCueFile = cue },
                         onPlayTrack = { tracks, index ->
                             controllerManager.playTracks(tracks, index)
@@ -440,7 +492,7 @@ fun JoyeePlayerApp(
                         onLocateSource = { track ->
                             val parent = track.file.parentFile
                             if (parent != null && parent.exists()) {
-                                reloadDirectory(parent)
+                                reloadDirectory(parent, recursive = false)
                                 scope.launch { pagerState.animateScrollToPage(0) }
                             }
                         },
@@ -462,7 +514,7 @@ fun JoyeePlayerApp(
             folders = favoriteFolders,
             onSelect = { folder ->
                 showFavoritesDialog = false
-                reloadDirectory(File(folder.path))
+                reloadDirectory(File(folder.path), recursive = false)
                 scope.launch { pagerState.animateScrollToPage(0) }
             },
             onRemove = { folder ->

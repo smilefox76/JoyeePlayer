@@ -1,6 +1,6 @@
 # JoyeePlayer 设计与架构说明
 
-> 版本基准：`v1.5.2`（`versionName = 1.5.2.<build>`，`versionCode = <build>`，`<build>` 为 Git 提交总数，每次提交自动递增）  
+> 版本基准：`v1.5.3`（`versionName = 1.5.3.<build>`，`versionCode = <build>`，`<build>` 为 Git 提交总数，每次提交自动递增）  
 > 目标平台：Android 8.0+（`minSdk = 26`, `targetSdk = 35`, `arm64-v8a`，支持 Android 15 16KB 页对齐）
 
 ---
@@ -10,7 +10,7 @@
 JoyeePlayer 是一款**纯离线、轻量、文件夹优先**的 Android 本地无损音乐播放器，遵循以下核心约束：
 
 1. **严格离线（零联网权限）**：`AndroidManifest.xml` 不声明 `INTERNET` 或任何网络状态权限，CI 构建阶段通过 `aapt2` 强制校验，确保所有数据仅在设备本地流转。
-2. **文件夹优先，兼顾歌单管理**：无需耗时全盘建库即可直接按目录浏览与播放，同时提供长按多选批量加歌单、多播放列表、收藏文件夹、递归搜索、按歌手/专辑分组视图及按当前页智能居中定位。
+2. **文件夹优先，兼顾歌单管理**：无需耗时全盘建库即可直接按目录浏览与播放，支持一键递归展开子目录曲目（自动展开 CUE 分轨去重整轨、过滤小体积杂音文件），同时提供长按多选批量加歌单、多播放列表、收藏文件夹、递归搜索、按歌手/专辑分组视图及按当前页智能居中定位。
 3. **全格式无损解码与内存安全**：内置精简纯音频 FFmpeg 7.1 静态库，覆盖 APE、FLAC、WAV、AIFF、ALAC、WV、TTA、DSF/DFF（DSD）、DTS、MPC、WMA、MP3、M4A、AAC、OGG、OPUS 等格式；通过 Media3 背压流控与按字节预算的图像缓存确保超长整轨无损专辑播放不 OOM。
 4. **轻量流畅与可维护性**：采用 Kotlin + Jetpack Compose + AndroidX Media3，UI 按职责拆分为独立模块，结合异步限流探测、SQLite WAL 元数据缓存和流式降采样封面缓存保证低内存与丝滑滑动。
 
@@ -109,7 +109,7 @@ JoyeePlayer 是一款**纯离线、轻量、文件夹优先**的 Android 本地�
 
 - **职责清晰的组件拆分**：
   - `JoyeePlayerApp.kt`：顶层协调器、全局 `LocalDensity` 字体缩放、`TopAppBar`、`⋮` 菜单（「转到当前播放」按当前 Tab 智能居中定位、刷新、字体、帮助、退出）与三栏 `HorizontalPager` 调度。
-  - `FolderBrowserTab.kt`：文件夹列表、长按或工具栏进入多选（批量加入歌单 / 加入队列 / 立即播放，单选时可查看属性）以及滚动居中定位。多选期间禁用 Pager 左右滑动。
+  - `FolderBrowserTab.kt`：文件夹列表、子目录递归展开开关（深度上限 8 层、最多 5000 首、`canonicalPath` 防环、自动展开 CUE 分轨并剔除整轨文件、过滤 `<256KB` 小文件、按子目录分组保序、后台 FFmpeg 探测限流 120 首）、长按或工具栏进入多选（以 `track.id` 为唯一键，支持批量加入歌单 / 加入队列 / 立即播放，单选时可查看属性）以及滚动居中定位。多选期间禁用 Pager 左右滑动。
   - `PlaylistTab.kt`：当前播放队列与自定义歌单管理、「全部 / 按歌手 / 按专辑」切换与滚动居中定位；多选以原列表索引记录勾选，三种视图共用，支持整组勾选，列表内容或顺序变化时自动清空。
   - `NowPlayingTab.kt`：专辑封面（点击查看音频技术属性）与 `SyncedLyricBox`（`BoxWithConstraints` 视口居中、`animateScrollBy` 480ms 平滑滚动及当前行高亮胶囊背景）。
   - `PlayerBottomBar.kt`：透明背景底栏（适配 `navigationBarsPadding()`）、自定义 Canvas 细巧进度条 `SlimSeekBar`（含拖动光晕与取消手势保护）及下方当前曲目缩略图/专辑/歌手快捷条。

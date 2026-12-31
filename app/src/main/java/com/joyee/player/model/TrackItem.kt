@@ -37,6 +37,11 @@ data class TrackItem(
     val isCueTrack: Boolean
         get() = startMs > 0L || endMs != C.TIME_END_OF_SOURCE
 
+    fun isSamePlaybackTarget(other: TrackItem): Boolean {
+        if (id == other.id) return true
+        return filePath == other.filePath && startMs == other.startMs && endMs == other.endMs
+    }
+
     fun formatSpecSummary(): String {
         val parts = mutableListOf<String>()
         if (codecName.isNotBlank()) parts += codecName.uppercase()
@@ -114,16 +119,46 @@ data class TrackItem(
         }
     }
 
+    fun mergeProbedMetadata(probed: TrackItem): TrackItem {
+        return if (isCueTrack || cueEncoding != null) {
+            copy(
+                codecName = probed.codecName.ifBlank { codecName },
+                sampleRate = if (probed.sampleRate > 0) probed.sampleRate else sampleRate,
+                channels = if (probed.channels > 0) probed.channels else channels,
+                bitsPerSample = if (probed.bitsPerSample > 0) probed.bitsPerSample else bitsPerSample,
+                bitRate = if (probed.bitRate > 0L) probed.bitRate else bitRate,
+                fileSizeBytes = if (fileSizeBytes > 0L) fileSizeBytes else probed.fileSizeBytes,
+                metadataLoaded = true
+            )
+        } else {
+            val fromNonCue = !probed.isCueTrack && probed.cueEncoding == null
+            copy(
+                title = if (fromNonCue && probed.title.isNotBlank()) probed.title else title,
+                artist = if (fromNonCue && probed.artist.isNotBlank()) probed.artist else artist,
+                album = if (fromNonCue && probed.album.isNotBlank()) probed.album else album,
+                durationMs = if (fromNonCue && probed.durationMs > 0L) probed.durationMs else durationMs,
+                codecName = probed.codecName.ifBlank { codecName },
+                sampleRate = if (probed.sampleRate > 0) probed.sampleRate else sampleRate,
+                channels = if (probed.channels > 0) probed.channels else channels,
+                bitsPerSample = if (probed.bitsPerSample > 0) probed.bitsPerSample else bitsPerSample,
+                bitRate = if (probed.bitRate > 0L) probed.bitRate else bitRate,
+                fileSizeBytes = if (fileSizeBytes > 0L) fileSizeBytes else probed.fileSizeBytes,
+                metadataLoaded = true
+            )
+        }
+    }
+
     companion object {
-        fun fromFile(file: File): TrackItem {
+        fun fromFile(file: File, knownSizeBytes: Long = -1L): TrackItem {
             val path = file.absolutePath
             val name = file.name
+            val size = if (knownSizeBytes >= 0L) knownSizeBytes else runCatching { file.length() }.getOrDefault(0L)
             return TrackItem(
                 id = path,
                 filePath = path,
                 displayName = name,
                 title = name.substringBeforeLast('.'),
-                fileSizeBytes = runCatching { file.length() }.getOrDefault(0L)
+                fileSizeBytes = size
             )
         }
 

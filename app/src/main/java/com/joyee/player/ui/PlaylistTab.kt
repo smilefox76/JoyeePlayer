@@ -180,18 +180,7 @@ fun PlaylistTab(
                 if (selectedPlaylistId != targetPlaylistId) return@probeTracksInBatches
                 customTracks = customTracks.map { item ->
                     val src = updatedMap[item.filePath] ?: return@map item
-                    if (item.isCueTrack) {
-                        item.copy(
-                            codecName = src.codecName.ifBlank { item.codecName },
-                            sampleRate = if (src.sampleRate > 0) src.sampleRate else item.sampleRate,
-                            channels = if (src.channels > 0) src.channels else item.channels,
-                            bitsPerSample = if (src.bitsPerSample > 0) src.bitsPerSample else item.bitsPerSample,
-                            bitRate = if (src.bitRate > 0L) src.bitRate else item.bitRate,
-                            metadataLoaded = true
-                        )
-                    } else {
-                        src.copy(id = item.id)
-                    }
+                    item.mergeProbedMetadata(src)
                 }
             }
         }
