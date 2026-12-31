@@ -1,0 +1,180 @@
+package com.joyee.player.ui
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.joyee.player.BuildConfig
+import com.joyee.player.data.FavoriteFolder
+import com.joyee.player.data.FontScaleOption
+
+@Composable
+fun FavoriteFoldersDialog(
+    folders: List<FavoriteFolder>,
+    onSelect: (FavoriteFolder) -> Unit,
+    onRemove: (FavoriteFolder) -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("收藏的文件夹") },
+        text = {
+            if (folders.isEmpty()) {
+                Text("暂无收藏目录。在文件夹页面点击右上角星标即可收藏。")
+            } else {
+                LazyColumn(modifier = Modifier.fillMaxWidth()) {
+                    items(folders, key = { it.path }) { folder ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onSelect(folder) }
+                                .padding(vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(folder.displayName, fontWeight = FontWeight.Medium)
+                                Text(
+                                    folder.path,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            IconButton(onClick = { onRemove(folder) }) {
+                                Icon(Icons.Default.Delete, contentDescription = "移除收藏")
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("关闭") }
+        }
+    )
+}
+
+@Composable
+fun FontScaleDialog(
+    current: FontScaleOption,
+    onSelect: (FontScaleOption) -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("字体大小") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                FontScaleOption.entries.forEach { option ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable { onSelect(option) }
+                            .padding(horizontal = 6.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        RadioButton(
+                            selected = option == current,
+                            onClick = { onSelect(option) }
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "${option.label}（${option.scale}x）",
+                            style = MaterialTheme.typography.bodyLarge
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("关闭") }
+        }
+    )
+}
+
+@Composable
+fun HelpDialog(onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Column {
+                Text("使用帮助", style = MaterialTheme.typography.titleLarge)
+                Text(
+                    text = "JoyeePlayer v${BuildConfig.VERSION_NAME} · 纯离线无损播放器",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                HelpSection(
+                    title = "核心特点",
+                    body = "纯本地播放、绝不申请联网权限；支持 APE / FLAC / WAV / AIFF / ALAC / WV / TTA / DSD / MP3 / M4A / OGG 等格式，并支持蓝牙线控与锁屏封面。"
+                )
+                HelpSection(
+                    title = "三大界面（左右滑动或点顶部标签切换）",
+                    body = "• 文件夹：直接按目录找歌；点击顶部路径可返回上级，长按歌曲可添加到播放队列或自定义歌单，点星标收藏常用目录，点排序按钮切换排序；点 .cue 文件可展开分轨播放并切换编码。\n" +
+                        "• 播放列表：管理当前播放队列和自定义歌单；支持「全部 / 按歌手 / 按专辑」切换，点击曲目右侧 ⋮ 可调整顺序、加入歌单、转到源文件夹或查看属性。\n" +
+                        "• 正在播放：上方显示专辑封面（点击封面可查看采样率、位深、码率等属性），下方自动滚动外挂 .lrc 或音频内嵌歌词，点击带时间轴的歌词行可直接跳转。"
+                )
+                HelpSection(
+                    title = "顶部与底部快捷操作",
+                    body = "• 底部播放栏：支持进度拖动、-5s / +5s 微调、循环/随机模式切换，以及右侧快捷打开收藏文件夹。\n" +
+                        "• 顶部工具栏：支持当前目录递归搜索与睡眠定时（支持立即倒计时和锁屏后倒计时）。\n" +
+                        "• 彻底退出：在 ⋮ 菜单中点击「彻底退出播放器」可停止后台服务并清除通知栏。"
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("知道了") }
+        }
+    )
+}
+
+@Composable
+private fun HelpSection(title: String, body: String) {
+    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.primary
+        )
+        Text(
+            text = body,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+    }
+}
