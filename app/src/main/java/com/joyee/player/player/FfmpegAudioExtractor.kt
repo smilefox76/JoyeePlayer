@@ -50,6 +50,9 @@ class FfmpegAudioExtractor(
     private var nativeHandle: Long = 0L
     private var initialized: Boolean = false
     private var pendingSeekUs: Long = -1L
+    private var streamDurationUs: Long = 0L
+    private var lastPtsUs: Long = 0L
+    private var totalBytesRead: Long = 0L
 
     private val pcmBuffer = ByteArray(PCM_CHUNK_BYTES)
     private val parsableBuffer = ParsableByteArray(pcmBuffer)
@@ -73,9 +76,20 @@ class FfmpegAudioExtractor(
 
         val bytesRead = AudioDecoderBridge.readPcm(handle, pcmBuffer, ptsHolder)
         if (bytesRead <= 0) {
-            DebugLogger.d("FFmpeg", "EOF reached: ${filePath.substringAfterLast('/')}")
+            val detail = AudioDecoderBridge.getLastError()
+            val fileName = filePath.substringAfterLast('/')
+            val premature = streamDurationUs > 0L && lastPtsUs < (streamDurationUs - 2_000_000L)
+            val msg = "EOF '$fileName' at ${lastPtsUs / 1000}ms / ${streamDurationUs / 1000}ms | bytes=$totalBytesRead | $detail"
+            if (premature) {
+                DebugLogger.w("FFmpeg", "Premature $msg")
+            } else {
+                DebugLogger.i("FFmpeg", msg)
+            }
             return Extractor.RESULT_END_OF_INPUT
         }
+
+        lastPtsUs = ptsHolder[0]
+        totalBytesRead += bytesRead
 
         parsableBuffer.reset(pcmBuffer, bytesRead)
         val out = trackOutput ?: return Extractor.RESULT_END_OF_INPUT
@@ -127,6 +141,9 @@ class FfmpegAudioExtractor(
         nativeHandle = handle
         initialized = true
         val info = AudioDecoderBridge.getStreamInfo(handle)
+        streamDurationUs = info.durationUs
+        lastPtsUs = 0L
+        totalBytesRead = 0L
 
         val specText = buildString {
             append(info.codecName.uppercase())

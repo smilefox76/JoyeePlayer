@@ -87,8 +87,14 @@ struct DecoderSession {
     std::vector<uint8_t> pcm_queue;
     size_t pcm_offset = 0;
     int64_t current_pts_us = 0;
+    bool has_pts = false;
+    int64_t packets_read = 0;
+    int64_t frames_decoded = 0;
+    int decode_errors = 0;
     bool draining = false;
     bool eof = false;
+
+    static constexpr int MAX_CONSECUTIVE_ERRORS = 32;
 
     ~DecoderSession() {
         if (frame) av_frame_free(&frame);
@@ -101,12 +107,16 @@ struct DecoderSession {
     void appendConvertedFrame(AVFrame* f) {
         if (!f || f->nb_samples <= 0) return;
 
-        // Sync PTS when valid
+        // Sync PTS when valid. For codecs like APE where one AVPacket yields dozens of
+        // AVFrames sharing the same packet timestamp, keep current_pts_us monotonic.
         if (f->best_effort_timestamp != AV_NOPTS_VALUE && audio_stream_idx >= 0) {
             AVRational tb = fmt_ctx->streams[audio_stream_idx]->time_base;
             int64_t frame_pts_us = av_rescale_q(f->best_effort_timestamp, tb, AVRational{1, 1000000});
             if (frame_pts_us >= 0 && pcm_offset >= pcm_queue.size()) {
-                current_pts_us = frame_pts_us;
+                if (!has_pts || frame_pts_us > current_pts_us) {
+                    current_pts_us = frame_pts_us;
+                    has_pts = true;
+                }
             }
         }
 
@@ -142,10 +152,13 @@ struct DecoderSession {
     bool fillPcmQueue() {
         pcm_queue.clear();
         pcm_offset = 0;
+        int consecutive_errors = 0;
 
         while (pcm_queue.empty() && !eof) {
             int ret = avcodec_receive_frame(codec_ctx, frame);
             if (ret == 0) {
+                consecutive_errors = 0;
+                frames_decoded++;
                 appendConvertedFrame(frame);
                 av_frame_unref(frame);
                 if (!pcm_queue.empty()) return true;
@@ -156,12 +169,22 @@ struct DecoderSession {
                 return false;
             }
             if (ret != AVERROR(EAGAIN)) {
-                setLastError("avcodec_receive_frame failed: " + avErrToString(ret));
-                eof = true;
-                return false;
-            }
-
-            if (draining) {
+                decode_errors++;
+                consecutive_errors++;
+                setLastError(
+                    "avcodec_receive_frame err #" + std::to_string(decode_errors) +
+                    " (pkt=" + std::to_string(packets_read) +
+                    ", frames=" + std::to_string(frames_decoded) +
+                    ", pts=" + std::to_string(current_pts_us / 1000) + "ms): " +
+                    avErrToString(ret)
+                );
+                if (draining || consecutive_errors >= MAX_CONSECUTIVE_ERRORS) {
+                    eof = true;
+                    return false;
+                }
+                // Flush decoder state and try skipping to the next packet
+                avcodec_flush_buffers(codec_ctx);
+            } else if (draining) {
                 eof = true;
                 return false;
             }
@@ -169,6 +192,21 @@ struct DecoderSession {
             while (true) {
                 int read_ret = av_read_frame(fmt_ctx, pkt);
                 if (read_ret < 0) {
+                    if (read_ret == AVERROR_EOF) {
+                        setLastError(
+                            "EOF normal (pkts=" + std::to_string(packets_read) +
+                            ", frames=" + std::to_string(frames_decoded) +
+                            ", errs=" + std::to_string(decode_errors) +
+                            ", pts=" + std::to_string(current_pts_us / 1000) + "ms)"
+                        );
+                    } else {
+                        setLastError(
+                            "av_read_frame err (pkts=" + std::to_string(packets_read) +
+                            ", frames=" + std::to_string(frames_decoded) +
+                            ", pts=" + std::to_string(current_pts_us / 1000) + "ms): " +
+                            avErrToString(read_ret)
+                        );
+                    }
                     draining = true;
                     avcodec_send_packet(codec_ctx, nullptr);
                     break;
@@ -177,11 +215,22 @@ struct DecoderSession {
                     av_packet_unref(pkt);
                     continue;
                 }
+                packets_read++;
                 int send_ret = avcodec_send_packet(codec_ctx, pkt);
                 av_packet_unref(pkt);
                 if (send_ret < 0 && send_ret != AVERROR(EAGAIN)) {
-                    // Corrupted packet: skip and continue trying next packets
-                    setLastError("avcodec_send_packet warning: " + avErrToString(send_ret));
+                    decode_errors++;
+                    consecutive_errors++;
+                    setLastError(
+                        "avcodec_send_packet err #" + std::to_string(decode_errors) +
+                        " (pkt=" + std::to_string(packets_read) +
+                        ", pts=" + std::to_string(current_pts_us / 1000) + "ms): " +
+                        avErrToString(send_ret)
+                    );
+                    if (consecutive_errors >= MAX_CONSECUTIVE_ERRORS) {
+                        eof = true;
+                        return false;
+                    }
                     continue;
                 }
                 break;
@@ -254,6 +303,7 @@ Java_com_joyee_player_nativebridge_AudioDecoderBridge_nativeOpen(
     env->ReleaseStringUTFChars(jpath, cpath);
 
     auto* session = new DecoderSession();
+    setLastError("");
 
     int ret = avformat_open_input(&session->fmt_ctx, path.c_str(), nullptr, nullptr);
     if (ret < 0) {
@@ -476,10 +526,13 @@ Java_com_joyee_player_nativebridge_AudioDecoderBridge_nativeSeek(
     session->pcm_offset = 0;
     session->draining = false;
     session->eof = false;
+    session->has_pts = false;
     session->current_pts_us = target_us;
 
     if (ret < 0) {
         setLastError("av_seek_frame failed: " + avErrToString(ret));
+    } else {
+        setLastError("");
     }
     return ret;
 }
