@@ -2,6 +2,7 @@ package com.joyee.player.ui
 
 import android.widget.Toast
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -19,15 +20,18 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.PlaylistAdd
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.RadioButton
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -113,6 +117,15 @@ fun AppSettingsDialog(
     onFontScaleSelect: (FontScaleOption) -> Unit,
     onDismiss: () -> Unit
 ) {
+    var languageMenuExpanded by remember { mutableStateOf(false) }
+    var fontScaleMenuExpanded by remember { mutableStateOf(false) }
+    val languageLabel = when (currentLanguage) {
+        AppLanguage.SYSTEM -> stringResource(R.string.language_system)
+        AppLanguage.ENGLISH -> stringResource(R.string.language_english)
+        AppLanguage.CHINESE -> stringResource(R.string.language_chinese)
+    }
+    val fontScaleLabel = stringResource(currentFontScale.labelRes)
+
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.settings)) },
@@ -128,26 +141,32 @@ fun AppSettingsDialog(
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.primary
                 )
-                AppLanguage.entries.forEach { language ->
-                    val label = when (language) {
-                        AppLanguage.SYSTEM -> stringResource(R.string.language_system)
-                        AppLanguage.ENGLISH -> stringResource(R.string.language_english)
-                        AppLanguage.CHINESE -> stringResource(R.string.language_chinese)
-                    }
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable { onLanguageSelect(language) }
-                            .padding(horizontal = 6.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                Box {
+                    OutlinedButton(
+                        onClick = { languageMenuExpanded = true },
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        RadioButton(
-                            selected = language == currentLanguage,
-                            onClick = { onLanguageSelect(language) }
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(label, style = MaterialTheme.typography.bodyLarge)
+                        Text(languageLabel, modifier = Modifier.weight(1f))
+                        Icon(Icons.Default.ArrowDropDown, contentDescription = null)
+                    }
+                    DropdownMenu(
+                        expanded = languageMenuExpanded,
+                        onDismissRequest = { languageMenuExpanded = false }
+                    ) {
+                        AppLanguage.entries.forEach { language ->
+                            val label = when (language) {
+                                AppLanguage.SYSTEM -> stringResource(R.string.language_system)
+                                AppLanguage.ENGLISH -> stringResource(R.string.language_english)
+                                AppLanguage.CHINESE -> stringResource(R.string.language_chinese)
+                            }
+                            DropdownMenuItem(
+                                text = { Text(label) },
+                                onClick = {
+                                    languageMenuExpanded = false
+                                    onLanguageSelect(language)
+                                }
+                            )
+                        }
                     }
                 }
 
@@ -158,21 +177,32 @@ fun AppSettingsDialog(
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.primary
                 )
-                FontScaleOption.entries.forEach { option ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable { onFontScaleSelect(option) }
-                            .padding(horizontal = 6.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                Box {
+                    OutlinedButton(
+                        onClick = { fontScaleMenuExpanded = true },
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        RadioButton(
-                            selected = option == currentFontScale,
-                            onClick = { onFontScaleSelect(option) }
+                        Text(
+                            "$fontScaleLabel (${currentFontScale.scale}x)",
+                            modifier = Modifier.weight(1f)
                         )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("${stringResource(option.labelRes)} (${option.scale}x)", style = MaterialTheme.typography.bodyLarge)
+                        Icon(Icons.Default.ArrowDropDown, contentDescription = null)
+                    }
+                    DropdownMenu(
+                        expanded = fontScaleMenuExpanded,
+                        onDismissRequest = { fontScaleMenuExpanded = false }
+                    ) {
+                        FontScaleOption.entries.forEach { option ->
+                            DropdownMenuItem(
+                                text = {
+                                    Text("${stringResource(option.labelRes)} (${option.scale}x)")
+                                },
+                                onClick = {
+                                    fontScaleMenuExpanded = false
+                                    onFontScaleSelect(option)
+                                }
+                            )
+                        }
                     }
                 }
             }
