@@ -66,6 +66,7 @@ fun NowPlayingTab(
     val lyricProvider = remember { LrcLyricProvider() }
     var artwork by remember(track?.filePath) { mutableStateOf<Bitmap?>(null) }
     var lyrics by remember(track?.id) { mutableStateOf<List<LyricLine>>(emptyList()) }
+    var isVirtualLyrics by remember(track?.id) { mutableStateOf(false) }
     val durationMs = maxOf(state.durationMs, track?.durationMs ?: 0L)
 
     LaunchedEffect(track?.filePath) {
@@ -73,12 +74,13 @@ fun NowPlayingTab(
     }
 
     LaunchedEffect(track?.id, durationMs) {
-        lyrics = if (track == null) {
-            emptyList()
+        val loadedLyrics = if (track != null) {
+            lyricProvider.loadLyrics(track)
         } else {
-            val loadedLyrics = lyricProvider.loadLyrics(track)
-            loadedLyrics.ifEmpty { VirtualLyricProvider.createLyrics(durationMs) }
+            emptyList()
         }
+        isVirtualLyrics = track != null && loadedLyrics.isEmpty()
+        lyrics = if (isVirtualLyrics) VirtualLyricProvider.createLyrics(durationMs) else loadedLyrics
     }
 
     Column(
@@ -155,6 +157,8 @@ fun NowPlayingTab(
 
         SyncedLyricBox(
             lyrics = lyrics,
+            track = track,
+            isVirtualLyrics = isVirtualLyrics,
             onSeekTo = onSeekTo,
             modifier = Modifier
                 .fillMaxWidth()
@@ -180,6 +184,8 @@ fun NowPlayingTab(
 @Composable
 private fun SyncedLyricBox(
     lyrics: List<LyricLine>,
+    track: TrackItem?,
+    isVirtualLyrics: Boolean,
     onSeekTo: (Long) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -217,7 +223,7 @@ private fun SyncedLyricBox(
         modifier = modifier.clip(RoundedCornerShape(12.dp)),
         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
     ) {
-        if (lyrics.isEmpty()) {
+        if (lyrics.isEmpty() && !isVirtualLyrics) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -233,56 +239,119 @@ private fun SyncedLyricBox(
             }
         } else {
             BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-                val verticalPad = if (isSynced) {
-                    (maxHeight / 2 - 22.dp).coerceAtLeast(16.dp)
-                } else {
-                    10.dp
-                }
-                LazyColumn(
-                    state = listState,
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = verticalPad),
-                    modifier = Modifier.fillMaxSize(),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    itemsIndexed(lyrics, key = { idx, line -> "${idx}_${line.timestampMs}" }) { idx, line ->
-                        val active = isSynced && idx == activeIndex
-                        val textColor by animateColorAsState(
-                            targetValue = when {
-                                active -> MaterialTheme.colorScheme.primary
-                                !isSynced -> MaterialTheme.colorScheme.onSurface
-                                else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
-                            },
-                            animationSpec = tween(durationMillis = 280),
-                            label = "lyricTextColor"
-                        )
-                        val bgColor by animateColorAsState(
-                            targetValue = if (active) {
-                                MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
-                            } else {
-                                Color.Transparent
-                            },
-                            animationSpec = tween(durationMillis = 280),
-                            label = "lyricBgColor"
-                        )
-                        Text(
-                            text = line.text,
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
-                            color = textColor,
-                            textAlign = TextAlign.Center,
+                Column(modifier = Modifier.fillMaxSize()) {
+                    if (isVirtualLyrics) {
+                        val title = track?.title?.ifBlank { track.displayName }.orEmpty()
+                        val albumInfo = listOfNotNull(
+                            track?.album?.takeIf { it.isNotBlank() }?.let { "专辑：$it" },
+                            track?.artist?.takeIf { it.isNotBlank() }?.let { "歌手：$it" }
+                        ).joinToString(" · ").ifBlank { "专辑信息暂无" }
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(bgColor)
-                                .then(
-                                    if (line.timestampMs >= 0L) {
-                                        Modifier.clickable { onSeekTo(line.timestampMs) }
-                                    } else {
-                                        Modifier
-                                    }
-                                )
-                                .padding(horizontal = 10.dp, vertical = 6.dp)
-                        )
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            Text(
+                                text = title,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                textAlign = TextAlign.Center
+                            )
+                            Text(
+                                text = albumInfo,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                textAlign = TextAlign.Center
+                            )
+                            Text(
+                                text = "虚拟歌词 · 辛弃疾《青玉案·元夕》",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                                textAlign = TextAlign.Center
+                            )
+                        }
+                    }
+                    if (lyrics.isEmpty()) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "暂无歌曲时长，无法生成虚拟歌词",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.padding(12.dp)
+                            )
+                        }
+                    } else {
+                        BoxWithConstraints(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f)
+                        ) {
+                            val verticalPad = if (isSynced) {
+                                (maxHeight / 2 - 22.dp).coerceAtLeast(16.dp)
+                            } else {
+                                10.dp
+                            }
+                            LazyColumn(
+                                state = listState,
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = verticalPad),
+                                modifier = Modifier.fillMaxSize(),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                itemsIndexed(lyrics, key = { idx, line -> "${idx}_${line.timestampMs}" }) { idx, line ->
+                                    val active = isSynced && idx == activeIndex
+                                    val textColor by animateColorAsState(
+                                        targetValue = when {
+                                            active -> MaterialTheme.colorScheme.primary
+                                            !isSynced -> MaterialTheme.colorScheme.onSurface
+                                            else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+                                        },
+                                        animationSpec = tween(durationMillis = 280),
+                                        label = "lyricTextColor"
+                                    )
+                                    val bgColor by animateColorAsState(
+                                        targetValue = if (active) {
+                                            MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                                        } else {
+                                            Color.Transparent
+                                        },
+                                        animationSpec = tween(durationMillis = 280),
+                                        label = "lyricBgColor"
+                                    )
+                                    Text(
+                                        text = line.text,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
+                                        color = textColor,
+                                        textAlign = TextAlign.Center,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(bgColor)
+                                            .then(
+                                                if (line.timestampMs >= 0L) {
+                                                    Modifier.clickable { onSeekTo(line.timestampMs) }
+                                                } else {
+                                                    Modifier
+                                                }
+                                            )
+                                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
