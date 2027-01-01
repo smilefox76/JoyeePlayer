@@ -65,6 +65,11 @@ private data class LyricLoadState(
     val showLoadingHint: Boolean = false
 )
 
+private data class ArtworkLoadState(
+    val isLoading: Boolean,
+    val bitmap: Bitmap? = null
+)
+
 @Composable
 fun NowPlayingTab(
     state: PlaybackUiState,
@@ -74,7 +79,9 @@ fun NowPlayingTab(
     val track = state.currentTrack
     val lyricProvider = remember { LrcLyricProvider() }
     val virtualPoem = remember(track?.id) { VirtualLyricProvider.randomPoem() }
-    var artwork by remember(track?.filePath) { mutableStateOf<Bitmap?>(null) }
+    var artworkState by remember(track?.filePath) {
+        mutableStateOf(ArtworkLoadState(isLoading = track != null))
+    }
     var lyricLoadState by remember(track?.id) {
         mutableStateOf(LyricLoadState(isLoading = track != null))
     }
@@ -88,7 +95,8 @@ fun NowPlayingTab(
     }
 
     LaunchedEffect(track?.filePath) {
-        artwork = if (track != null) AudioFileScanner.loadArtwork(track) else null
+        val bitmap = if (track != null) AudioFileScanner.loadArtwork(track) else null
+        artworkState = ArtworkLoadState(isLoading = false, bitmap = bitmap)
     }
 
     LaunchedEffect(track?.id) {
@@ -131,7 +139,7 @@ fun NowPlayingTab(
             color = MaterialTheme.colorScheme.surfaceVariant,
             tonalElevation = 2.dp
         ) {
-            val bmp = artwork
+            val bmp = artworkState.bitmap
             if (bmp != null) {
                 Image(
                     bitmap = bmp.asImageBitmap(),
@@ -139,6 +147,8 @@ fun NowPlayingTab(
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()
                 )
+            } else if (artworkState.isLoading) {
+                Box(modifier = Modifier.fillMaxSize())
             } else if (track == null) {
                 Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
                     Icon(
