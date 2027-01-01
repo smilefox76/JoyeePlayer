@@ -2,6 +2,7 @@
 
 纯离线、轻量且以文件夹为核心的 Android 无损音乐播放器。支持 APE / FLAC / WAV / AIFF / ALAC / WV / TTA / DSF / DFF / DTS / MPC / WMA / MP3 / M4A / OGG / OPUS 等格式，且始终不申请联网权限。
 
+JoyeePlayer is a lightweight, fully offline Android music player focused on local folder browsing. It supports lossless and common audio formats including APE, FLAC, WAV, AIFF, ALAC, WV, TTA, DSF, DFF, DTS, MPC, WMA, MP3, M4A, OGG, and OPUS.
 English documentation: [README_EN.md](README_EN.md)
 
 ## 功能特性
