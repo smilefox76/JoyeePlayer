@@ -50,6 +50,7 @@ import com.joyee.player.R
 import com.joyee.player.lyrics.LrcLyricProvider
 import com.joyee.player.lyrics.LyricLine
 import com.joyee.player.lyrics.VirtualLyricProvider
+import com.joyee.player.lyrics.VirtualLyricPoem
 import com.joyee.player.model.TrackItem
 import com.joyee.player.player.PlaybackStateHolder
 import com.joyee.player.player.PlaybackUiState
@@ -64,6 +65,7 @@ fun NowPlayingTab(
 ) {
     val track = state.currentTrack
     val lyricProvider = remember { LrcLyricProvider() }
+    val virtualPoem = remember(track?.id) { VirtualLyricProvider.randomPoem() }
     var artwork by remember(track?.filePath) { mutableStateOf<Bitmap?>(null) }
     var lyrics by remember(track?.id) { mutableStateOf<List<LyricLine>>(emptyList()) }
     var isVirtualLyrics by remember(track?.id) { mutableStateOf(false) }
@@ -80,7 +82,11 @@ fun NowPlayingTab(
             emptyList()
         }
         isVirtualLyrics = track != null && loadedLyrics.isEmpty()
-        lyrics = if (isVirtualLyrics) VirtualLyricProvider.createLyrics(durationMs) else loadedLyrics
+        lyrics = if (isVirtualLyrics) {
+            VirtualLyricProvider.createLyrics(virtualPoem, durationMs)
+        } else {
+            loadedLyrics
+        }
     }
 
     Column(
@@ -158,6 +164,7 @@ fun NowPlayingTab(
         SyncedLyricBox(
             lyrics = lyrics,
             isVirtualLyrics = isVirtualLyrics,
+            virtualPoem = virtualPoem,
             onSeekTo = onSeekTo,
             modifier = Modifier
                 .fillMaxWidth()
@@ -184,6 +191,7 @@ fun NowPlayingTab(
 private fun SyncedLyricBox(
     lyrics: List<LyricLine>,
     isVirtualLyrics: Boolean,
+    virtualPoem: VirtualLyricPoem,
     onSeekTo: (Long) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -247,14 +255,14 @@ private fun SyncedLyricBox(
                             verticalArrangement = Arrangement.spacedBy(3.dp)
                         ) {
                             Text(
-                                text = "暂时没有找到这首歌的歌词",
+                                text = "暂时没有这首歌的歌词",
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onSurface,
                                 textAlign = TextAlign.Center
                             )
                             Text(
-                                text = "让我们来看看辛弃疾《青玉案·元夕》的词。",
+                                text = "让我们来看看${virtualPoem.author}《${virtualPoem.title}》的词。",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 textAlign = TextAlign.Center

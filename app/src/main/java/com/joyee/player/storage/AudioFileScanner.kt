@@ -1,9 +1,12 @@
 package com.joyee.player.storage
 
+import android.content.Context
+import android.graphics.Canvas
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.os.Environment
 import android.util.LruCache
+import com.joyee.player.R
 import com.joyee.player.cue.CueParser
 import com.joyee.player.data.FolderSortOrder
 import com.joyee.player.data.PlaylistRepository
@@ -447,10 +450,16 @@ object AudioFileScanner {
         null
     }
 
-    suspend fun loadNotificationArtworkBytes(track: TrackItem, maxDim: Int = 512): ByteArray? =
+    suspend fun loadNotificationArtworkBytes(
+        context: Context,
+        track: TrackItem,
+        maxDim: Int = 512
+    ): ByteArray? =
         withContext(Dispatchers.IO) {
             notifArtworkCache.get(track.filePath)?.let { return@withContext it }
-            val bmp = loadArtwork(track) ?: return@withContext null
+            val artwork = loadArtwork(track)
+            val bmp = artwork ?: createDefaultNotificationArtwork(context, maxDim)
+                ?: return@withContext null
             val scaled = if (bmp.width > maxDim || bmp.height > maxDim) {
                 val ratio = minOf(maxDim.toFloat() / bmp.width, maxDim.toFloat() / bmp.height)
                 Bitmap.createScaledBitmap(
@@ -465,6 +474,7 @@ object AudioFileScanner {
             val baos = ByteArrayOutputStream()
             scaled.compress(Bitmap.CompressFormat.JPEG, 85, baos)
             if (scaled !== bmp) scaled.recycle()
+            if (artwork == null) bmp.recycle()
             val bytes = baos.toByteArray()
             if (bytes.isNotEmpty()) {
                 notifArtworkCache.put(track.filePath, bytes)
@@ -473,6 +483,16 @@ object AudioFileScanner {
                 null
             }
         }
+
+    private fun createDefaultNotificationArtwork(context: Context, maxDim: Int): Bitmap? {
+        val drawable = context.getDrawable(R.drawable.default_fireworks_cover) ?: return null
+        val size = maxDim.coerceAtLeast(1)
+        val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        drawable.setBounds(0, 0, size, size)
+        drawable.draw(canvas)
+        return bitmap
+    }
 
     suspend fun probeTracksInBatches(
         tracks: List<TrackItem>,

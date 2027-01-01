@@ -188,7 +188,8 @@ class JoyeePlaybackService : MediaSessionService() {
         lastArtworkAttemptId = attemptId
         artworkJob?.cancel()
         artworkJob = serviceScope.launch {
-            val bytes = AudioFileScanner.loadNotificationArtworkBytes(track) ?: return@launch
+            val bytes = AudioFileScanner.loadNotificationArtworkBytes(this@JoyeePlaybackService, track)
+                ?: return@launch
             if (index !in 0 until exoPlayer.mediaItemCount) return@launch
             if (exoPlayer.currentMediaItemIndex != index) return@launch
             val current = exoPlayer.currentMediaItem ?: return@launch
