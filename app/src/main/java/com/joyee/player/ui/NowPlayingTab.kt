@@ -157,7 +157,6 @@ fun NowPlayingTab(
 
         SyncedLyricBox(
             lyrics = lyrics,
-            track = track,
             isVirtualLyrics = isVirtualLyrics,
             onSeekTo = onSeekTo,
             modifier = Modifier
@@ -184,7 +183,6 @@ fun NowPlayingTab(
 @Composable
 private fun SyncedLyricBox(
     lyrics: List<LyricLine>,
-    track: TrackItem?,
     isVirtualLyrics: Boolean,
     onSeekTo: (Long) -> Unit,
     modifier: Modifier = Modifier
@@ -241,11 +239,6 @@ private fun SyncedLyricBox(
             BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                 Column(modifier = Modifier.fillMaxSize()) {
                     if (isVirtualLyrics) {
-                        val title = track?.title?.ifBlank { track.displayName }.orEmpty()
-                        val albumInfo = listOfNotNull(
-                            track?.album?.takeIf { it.isNotBlank() }?.let { "专辑：$it" },
-                            track?.artist?.takeIf { it.isNotBlank() }?.let { "歌手：$it" }
-                        ).joinToString(" · ").ifBlank { "专辑信息暂无" }
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -254,26 +247,16 @@ private fun SyncedLyricBox(
                             verticalArrangement = Arrangement.spacedBy(3.dp)
                         ) {
                             Text(
-                                text = title,
+                                text = "暂时没有找到这首歌的歌词",
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
                                 textAlign = TextAlign.Center
                             )
                             Text(
-                                text = albumInfo,
+                                text = "让我们来看看辛弃疾《青玉案·元夕》的词。",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                textAlign = TextAlign.Center
-                            )
-                            Text(
-                                text = "虚拟歌词 · 辛弃疾《青玉案·元夕》",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.primary,
                                 textAlign = TextAlign.Center
                             )
                         }
@@ -286,7 +269,7 @@ private fun SyncedLyricBox(
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
-                                text = "暂无歌曲时长，无法生成虚拟歌词",
+                                text = "正在获取歌曲时长…",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 textAlign = TextAlign.Center,
