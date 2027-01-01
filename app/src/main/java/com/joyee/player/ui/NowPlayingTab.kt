@@ -57,6 +57,12 @@ import com.joyee.player.player.PlaybackUiState
 import com.joyee.player.storage.AudioFileScanner
 import kotlin.math.abs
 
+private data class LyricLoadState(
+    val isLoading: Boolean,
+    val lyrics: List<LyricLine> = emptyList(),
+    val isVirtual: Boolean = false
+)
+
 @Composable
 fun NowPlayingTab(
     state: PlaybackUiState,
@@ -67,26 +73,33 @@ fun NowPlayingTab(
     val lyricProvider = remember { LrcLyricProvider() }
     val virtualPoem = remember(track?.id) { VirtualLyricProvider.randomPoem() }
     var artwork by remember(track?.filePath) { mutableStateOf<Bitmap?>(null) }
-    var lyrics by remember(track?.id) { mutableStateOf<List<LyricLine>>(emptyList()) }
-    var isVirtualLyrics by remember(track?.id) { mutableStateOf(false) }
+    var lyricLoadState by remember(track?.id) {
+        mutableStateOf(LyricLoadState(isLoading = track != null))
+    }
     val durationMs = maxOf(state.durationMs, track?.durationMs ?: 0L)
+    val lyrics = remember(lyricLoadState, virtualPoem, durationMs) {
+        if (lyricLoadState.isVirtual) {
+            VirtualLyricProvider.createLyrics(virtualPoem, durationMs)
+        } else {
+            lyricLoadState.lyrics
+        }
+    }
 
     LaunchedEffect(track?.filePath) {
         artwork = if (track != null) AudioFileScanner.loadArtwork(track) else null
     }
 
-    LaunchedEffect(track?.id, durationMs) {
+    LaunchedEffect(track?.id) {
         val loadedLyrics = if (track != null) {
             lyricProvider.loadLyrics(track)
         } else {
             emptyList()
         }
-        isVirtualLyrics = track != null && loadedLyrics.isEmpty()
-        lyrics = if (isVirtualLyrics) {
-            VirtualLyricProvider.createLyrics(virtualPoem, durationMs)
-        } else {
-            loadedLyrics
-        }
+        lyricLoadState = LyricLoadState(
+            isLoading = false,
+            lyrics = loadedLyrics,
+            isVirtual = track != null && loadedLyrics.isEmpty()
+        )
     }
 
     Column(
@@ -163,7 +176,8 @@ fun NowPlayingTab(
 
         SyncedLyricBox(
             lyrics = lyrics,
-            isVirtualLyrics = isVirtualLyrics,
+            isLoading = lyricLoadState.isLoading,
+            isVirtualLyrics = lyricLoadState.isVirtual,
             virtualPoem = virtualPoem,
             onSeekTo = onSeekTo,
             modifier = Modifier
@@ -190,6 +204,7 @@ fun NowPlayingTab(
 @Composable
 private fun SyncedLyricBox(
     lyrics: List<LyricLine>,
+    isLoading: Boolean,
     isVirtualLyrics: Boolean,
     virtualPoem: VirtualLyricPoem,
     onSeekTo: (Long) -> Unit,
@@ -237,7 +252,7 @@ private fun SyncedLyricBox(
                 contentAlignment = Alignment.Center
             ) {
                 Text(
-                    text = "暂无歌词",
+                    text = if (isLoading) "正在查找歌词…" else "暂无歌词",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                     textAlign = TextAlign.Center
