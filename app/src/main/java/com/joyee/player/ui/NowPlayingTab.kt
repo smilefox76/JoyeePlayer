@@ -41,12 +41,15 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.joyee.player.R
 import com.joyee.player.lyrics.LrcLyricProvider
 import com.joyee.player.lyrics.LyricLine
+import com.joyee.player.lyrics.VirtualLyricProvider
 import com.joyee.player.model.TrackItem
 import com.joyee.player.player.PlaybackStateHolder
 import com.joyee.player.player.PlaybackUiState
@@ -63,10 +66,19 @@ fun NowPlayingTab(
     val lyricProvider = remember { LrcLyricProvider() }
     var artwork by remember(track?.filePath) { mutableStateOf<Bitmap?>(null) }
     var lyrics by remember(track?.id) { mutableStateOf<List<LyricLine>>(emptyList()) }
+    val durationMs = maxOf(state.durationMs, track?.durationMs ?: 0L)
 
-    LaunchedEffect(track?.id) {
+    LaunchedEffect(track?.filePath) {
         artwork = if (track != null) AudioFileScanner.loadArtwork(track) else null
-        lyrics = if (track != null) lyricProvider.loadLyrics(track) else emptyList()
+    }
+
+    LaunchedEffect(track?.id, durationMs) {
+        lyrics = if (track == null) {
+            emptyList()
+        } else {
+            val loadedLyrics = lyricProvider.loadLyrics(track)
+            loadedLyrics.ifEmpty { VirtualLyricProvider.createLyrics(durationMs) }
+        }
     }
 
     Column(
@@ -95,7 +107,7 @@ fun NowPlayingTab(
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()
                 )
-            } else {
+            } else if (track == null) {
                 Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
                     Icon(
                         imageVector = Icons.Default.Album,
@@ -104,6 +116,13 @@ fun NowPlayingTab(
                         tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
                     )
                 }
+            } else {
+                Image(
+                    painter = painterResource(R.drawable.default_fireworks_cover),
+                    contentDescription = "绚烂烟火默认封面",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
             }
         }
 
