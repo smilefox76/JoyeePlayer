@@ -1,16 +1,18 @@
 package com.joyee.player.player
 
+import androidx.annotation.StringRes
+import com.joyee.player.R
 import com.joyee.player.model.TrackItem
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 
-enum class PlayMode(val label: String) {
-    NORMAL("顺序播放"),
-    LOOP_ALL("列表循环"),
-    REPEAT_ONE("单曲循环"),
-    SHUFFLE("随机播放");
+enum class PlayMode(@StringRes val labelRes: Int) {
+    NORMAL(R.string.play_mode_normal),
+    LOOP_ALL(R.string.play_mode_loop_all),
+    REPEAT_ONE(R.string.play_mode_repeat_one),
+    SHUFFLE(R.string.play_mode_shuffle);
 
     fun next(): PlayMode {
         val all = entries

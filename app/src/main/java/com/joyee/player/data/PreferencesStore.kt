@@ -1,19 +1,32 @@
 package com.joyee.player.data
 
 import android.content.Context
+import androidx.annotation.StringRes
+import com.joyee.player.R
 import com.joyee.player.player.PlayMode
 
-enum class FolderSortOrder(val label: String) {
-    NAME_ASC("名称 A→Z"),
-    NAME_DESC("名称 Z→A"),
-    MODIFIED_DESC("修改时间 新→旧")
+enum class FolderSortOrder(@StringRes val labelRes: Int) {
+    NAME_ASC(R.string.sort_name_asc),
+    NAME_DESC(R.string.sort_name_desc),
+    MODIFIED_DESC(R.string.sort_modified_desc)
 }
 
-enum class FontScaleOption(val label: String, val scale: Float) {
-    SMALL("小", 0.9f),
-    STANDARD("标准", 1.0f),
-    LARGE("大", 1.1f),
-    EXTRA_LARGE("超大", 1.2f)
+enum class FontScaleOption(@StringRes val labelRes: Int, val scale: Float) {
+    SMALL(R.string.font_small, 0.9f),
+    STANDARD(R.string.font_standard, 1.0f),
+    LARGE(R.string.font_large, 1.1f),
+    EXTRA_LARGE(R.string.font_extra_large, 1.2f)
+}
+
+enum class AppLanguage(val code: String) {
+    SYSTEM("system"),
+    ENGLISH("en"),
+    CHINESE("zh");
+
+    companion object {
+        fun fromCode(code: String?): AppLanguage =
+            entries.firstOrNull { it.code == code } ?: SYSTEM
+    }
 }
 
 class PreferencesStore(context: Context) {
@@ -70,6 +83,12 @@ class PreferencesStore(context: Context) {
             prefs.edit().putString(KEY_FONT_SCALE, value.name).apply()
         }
 
+    var appLanguage: AppLanguage
+        get() = AppLanguage.fromCode(prefs.getString(KEY_APP_LANGUAGE, AppLanguage.SYSTEM.code))
+        set(value) {
+            prefs.edit().putString(KEY_APP_LANGUAGE, value.code).apply()
+        }
+
     fun savePlaybackResume(index: Int, positionMs: Long) {
         prefs.edit()
             .putInt(KEY_LAST_TRACK_INDEX, index.coerceAtLeast(0))
@@ -84,5 +103,6 @@ class PreferencesStore(context: Context) {
         private const val KEY_PLAY_MODE = "play_mode"
         private const val KEY_FOLDER_SORT = "folder_sort_order"
         private const val KEY_FONT_SCALE = "font_scale_option"
+        private const val KEY_APP_LANGUAGE = "app_language"
     }
 }

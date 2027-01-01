@@ -270,7 +270,7 @@ class PlayerControllerManager(
         applyPlayMode(mc, nextMode)
         preferences.playMode = nextMode
         PlaybackStateHolder.update { it.copy(playMode = nextMode) }
-        DebugLogger.i("Controller", "PlayMode -> ${nextMode.label}")
+        DebugLogger.i("Controller", "PlayMode -> ${nextMode.name}")
     }
 
     fun exitPlayback() {

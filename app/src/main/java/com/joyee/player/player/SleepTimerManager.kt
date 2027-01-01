@@ -5,6 +5,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.os.Build
+import androidx.annotation.StringRes
+import com.joyee.player.R
 import com.joyee.player.debug.DebugLogger
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -18,9 +20,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
-enum class SleepTimerMode(val label: String) {
-    IMMEDIATE("立即倒计时"),
-    AFTER_SCREEN_OFF("息屏后开始计时")
+enum class SleepTimerMode(@StringRes val labelRes: Int) {
+    IMMEDIATE(R.string.sleep_timer_immediate),
+    AFTER_SCREEN_OFF(R.string.sleep_timer_screen_off_option)
 }
 
 data class SleepTimerState(

@@ -24,11 +24,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.joyee.player.cue.CueParseResult
+import com.joyee.player.cue.CueParseError
 import com.joyee.player.cue.CueParser
+import com.joyee.player.R
 import com.joyee.player.model.TrackItem
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -62,7 +65,7 @@ fun CueSheetDialog(
                 )
                 val sub = buildString {
                     parseResult?.albumPerformer?.takeIf { it.isNotBlank() }?.let { append(it).append(" · ") }
-                    append("编码: ${parseResult?.charsetName ?: selectedCharset}")
+                    append(stringResource(R.string.cue_charset, parseResult?.charsetName ?: selectedCharset))
                 }
                 Text(
                     text = sub,
@@ -93,9 +96,21 @@ fun CueSheetDialog(
 
                 val res = parseResult
                 if (res == null) {
-                    Text("正在解析 CUE 分轨...")
+                    Text(stringResource(R.string.cue_loading))
                 } else if (res.error != null) {
-                    Text(res.error, color = MaterialTheme.colorScheme.error)
+                    val error = res.error
+                    val message = when (error.type) {
+                        CueParseError.Type.FILE_MISSING -> stringResource(R.string.cue_error_missing)
+                        CueParseError.Type.FILE_TOO_LARGE -> stringResource(R.string.cue_error_too_large)
+                        CueParseError.Type.READ_FAILED ->
+                            stringResource(R.string.cue_error_read_failed, error.detail.orEmpty())
+                        CueParseError.Type.NO_TRACKS -> stringResource(R.string.cue_error_no_tracks)
+                        CueParseError.Type.DUPLICATE_TRACK_NUMBERS ->
+                            stringResource(R.string.cue_error_duplicate_tracks)
+                        CueParseError.Type.AUDIO_FILE_NOT_FOUND ->
+                            stringResource(R.string.cue_error_audio_missing, error.detail.orEmpty())
+                    }
+                    Text(message, color = MaterialTheme.colorScheme.error)
                 } else {
                     LazyColumn(
                         modifier = Modifier
@@ -141,12 +156,12 @@ fun CueSheetDialog(
                     onPlayTracks(tracks, 0)
                     onDismiss()
                 }) {
-                    Text("播放整张")
+                    Text(stringResource(R.string.cue_play_full))
                 }
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("关闭") }
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.close)) }
         }
     )
 }

@@ -8,6 +8,8 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Environment
 import android.provider.Settings
+import android.content.Context
+import android.content.res.Configuration
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -19,6 +21,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.core.content.ContextCompat
 import com.joyee.player.data.PlaylistRepository
 import com.joyee.player.data.PreferencesStore
+import com.joyee.player.data.AppLanguage
 import com.joyee.player.debug.DebugLogger
 import com.joyee.player.nativebridge.AudioDecoderBridge
 import com.joyee.player.player.PlayerControllerManager
@@ -31,6 +34,18 @@ class MainActivity : ComponentActivity() {
     private lateinit var preferences: PreferencesStore
     private lateinit var controllerManager: PlayerControllerManager
     private val hasStoragePermissionState = mutableStateOf(false)
+
+    override fun attachBaseContext(newBase: Context) {
+        val language = PreferencesStore(newBase).appLanguage
+        val locale = when (language) {
+            AppLanguage.ENGLISH -> java.util.Locale.ENGLISH
+            AppLanguage.CHINESE -> java.util.Locale.SIMPLIFIED_CHINESE
+            AppLanguage.SYSTEM -> java.util.Locale.getDefault()
+        }
+        val config = Configuration(newBase.resources.configuration)
+        config.setLocale(locale)
+        super.attachBaseContext(newBase.createConfigurationContext(config))
+    }
 
     private val legacyPermissionsLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -64,6 +79,10 @@ class MainActivity : ComponentActivity() {
                     controllerManager = controllerManager,
                     repository = repository,
                     preferences = preferences,
+                    onLanguageChanged = { language ->
+                        preferences.appLanguage = language
+                        recreate()
+                    },
                     onExitApp = {
                         SleepTimerManager.cancel()
                         controllerManager.exitPlayback()

@@ -37,6 +37,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
@@ -48,6 +49,7 @@ import androidx.compose.ui.unit.dp
 import com.joyee.player.lyrics.LrcLyricProvider
 import com.joyee.player.lyrics.LyricLine
 import com.joyee.player.model.TrackItem
+import com.joyee.player.R
 import com.joyee.player.player.PlaybackStateHolder
 import com.joyee.player.player.PlaybackUiState
 import com.joyee.player.storage.AudioFileScanner
@@ -91,7 +93,7 @@ fun NowPlayingTab(
             if (bmp != null) {
                 Image(
                     bitmap = bmp.asImageBitmap(),
-                    contentDescription = "专辑封面（点击查看曲目属性）",
+                    contentDescription = stringResource(R.string.now_playing_album_cover),
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()
                 )
@@ -108,7 +110,7 @@ fun NowPlayingTab(
         }
 
         Text(
-            text = track?.title?.ifBlank { track.displayName } ?: "未在播放",
+            text = track?.title?.ifBlank { track.displayName } ?: stringResource(R.string.now_playing_empty),
             style = MaterialTheme.typography.titleLarge,
             fontWeight = FontWeight.Bold,
             maxLines = 1,
@@ -148,7 +150,7 @@ fun NowPlayingTab(
                 color = MaterialTheme.colorScheme.errorContainer
             ) {
                 Text(
-                    text = "播放异常: ${state.lastError}",
+                    text = stringResource(R.string.playback_error, state.lastError.orEmpty()),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onErrorContainer,
                     modifier = Modifier.padding(10.dp)
@@ -206,7 +208,7 @@ private fun SyncedLyricBox(
                 contentAlignment = Alignment.Center
             ) {
                 Text(
-                    text = "暂无歌词",
+                    text = stringResource(R.string.lyrics_empty),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                     textAlign = TextAlign.Center

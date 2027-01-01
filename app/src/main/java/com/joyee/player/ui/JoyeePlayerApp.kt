@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -43,11 +44,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.joyee.player.BuildConfig
+import com.joyee.player.R
+import com.joyee.player.data.AppLanguage
 import com.joyee.player.data.FavoriteFolder
 import com.joyee.player.data.FolderSortOrder
 import com.joyee.player.data.PlaylistRepository
@@ -72,6 +76,7 @@ fun JoyeePlayerApp(
     controllerManager: PlayerControllerManager,
     repository: PlaylistRepository,
     preferences: PreferencesStore,
+    onLanguageChanged: (AppLanguage) -> Unit,
     onExitApp: () -> Unit
 ) {
     val playbackState by PlaybackStateHolder.state.collectAsState()
@@ -102,6 +107,7 @@ fun JoyeePlayerApp(
     var isCurrentDirFavorite by remember { mutableStateOf(false) }
     var sortOrder by remember { mutableStateOf(preferences.folderSortOrder) }
     var fontScaleOption by remember { mutableStateOf(preferences.fontScaleOption) }
+    var appLanguage by remember { mutableStateOf(preferences.appLanguage) }
     var recursiveFolderMode by remember { mutableStateOf(false) }
 
     var showFavoritesDialog by remember { mutableStateOf(false) }
@@ -117,7 +123,7 @@ fun JoyeePlayerApp(
     var showSearchDialog by remember { mutableStateOf(false) }
     var showSleepTimerDialog by remember { mutableStateOf(false) }
     var showHelpDialog by remember { mutableStateOf(false) }
-    var showFontScaleDialog by remember { mutableStateOf(false) }
+    var showSettingsDialog by remember { mutableStateOf(false) }
     var activeCueFile by remember { mutableStateOf<File?>(null) }
     var propertyTrack by remember { mutableStateOf<TrackItem?>(null) }
     var dirProbeJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
@@ -249,12 +255,12 @@ fun JoyeePlayerApp(
                 },
                 actions = {
                     IconButton(onClick = { showSearchDialog = true }) {
-                        Icon(Icons.Default.Search, contentDescription = "本地搜索")
+                        Icon(Icons.Default.Search, contentDescription = stringResource(R.string.search_local))
                     }
 
                     if (sleepTimerState.active) {
                         val badgeText = when {
-                            sleepTimerState.waitingForScreenOff -> "息屏"
+                            sleepTimerState.waitingForScreenOff -> stringResource(R.string.sleep_timer_screen_off)
                             sleepTimerState.remainingSeconds >= 60L ->
                                 "${(sleepTimerState.remainingSeconds + 59L) / 60L}m"
                             else -> "${sleepTimerState.remainingSeconds.coerceAtLeast(1L)}s"
@@ -278,7 +284,7 @@ fun JoyeePlayerApp(
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.Bedtime,
-                                        contentDescription = "睡眠定时已开启",
+                                        contentDescription = stringResource(R.string.sleep_timer_active),
                                         tint = MaterialTheme.colorScheme.onPrimaryContainer,
                                         modifier = Modifier.size(18.dp)
                                     )
@@ -295,7 +301,7 @@ fun JoyeePlayerApp(
                         IconButton(onClick = { showSleepTimerDialog = true }) {
                             Icon(
                                 imageVector = Icons.Default.Bedtime,
-                                contentDescription = "睡眠定时",
+                                contentDescription = stringResource(R.string.sleep_timer),
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
@@ -303,13 +309,13 @@ fun JoyeePlayerApp(
 
                     if (BuildConfig.ENABLE_DEBUG_CONSOLE) {
                         IconButton(onClick = { showDebugDialog = true }) {
-                            Icon(Icons.Default.BugReport, contentDescription = "打开 Debug 日志")
+                            Icon(Icons.Default.BugReport, contentDescription = stringResource(R.string.debug_open))
                         }
                     }
 
                     Box {
                         IconButton(onClick = { showOverflowMenu = true }) {
-                            Icon(Icons.Default.MoreVert, contentDescription = "更多")
+                            Icon(Icons.Default.MoreVert, contentDescription = stringResource(R.string.more))
                         }
                         DropdownMenu(
                             expanded = showOverflowMenu,
@@ -323,7 +329,7 @@ fun JoyeePlayerApp(
                                 else -> false
                             }
                             DropdownMenuItem(
-                                text = { Text("转到当前播放") },
+                                text = { Text(stringResource(R.string.go_to_current_track)) },
                                 enabled = canLocateInCurrentTab,
                                 onClick = {
                                     showOverflowMenu = false
@@ -348,28 +354,28 @@ fun JoyeePlayerApp(
                                 }
                             )
                             DropdownMenuItem(
-                                text = { Text("刷新当前目录") },
+                                text = { Text(stringResource(R.string.refresh_current_directory)) },
                                 onClick = {
                                     showOverflowMenu = false
                                     reloadDirectory(currentDir)
                                 }
                             )
                             DropdownMenuItem(
-                                text = { Text("字体大小（${fontScaleOption.label}）") },
-                                onClick = {
-                                    showOverflowMenu = false
-                                    showFontScaleDialog = true
-                                }
-                            )
-                            DropdownMenuItem(
-                                text = { Text("使用帮助") },
+                                text = { Text(stringResource(R.string.help)) },
                                 onClick = {
                                     showOverflowMenu = false
                                     showHelpDialog = true
                                 }
                             )
                             DropdownMenuItem(
-                                text = { Text("彻底退出播放器") },
+                                text = { Text(stringResource(R.string.settings)) },
+                                onClick = {
+                                    showOverflowMenu = false
+                                    showSettingsDialog = true
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.exit_app)) },
                                 onClick = {
                                     showOverflowMenu = false
                                     onExitApp()
@@ -410,7 +416,11 @@ fun JoyeePlayerApp(
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
-            val tabTitles = listOf("文件夹", "播放队列 (${playbackState.queue.size})", "正在播放")
+            val tabTitles = listOf(
+                stringResource(R.string.tab_folders),
+                stringResource(R.string.tab_play_queue, playbackState.queue.size),
+                stringResource(R.string.tab_now_playing)
+            )
             TabRow(selectedTabIndex = pagerState.currentPage) {
                 tabTitles.forEachIndexed { index, title ->
                     Tab(
@@ -554,20 +564,27 @@ fun JoyeePlayerApp(
         )
     }
 
-    if (showFontScaleDialog) {
-        FontScaleDialog(
-            current = fontScaleOption,
-            onSelect = { selected ->
-                fontScaleOption = selected
-                preferences.fontScaleOption = selected
-                showFontScaleDialog = false
-            },
-            onDismiss = { showFontScaleDialog = false }
-        )
-    }
-
     if (showHelpDialog) {
         HelpDialog(onDismiss = { showHelpDialog = false })
+    }
+
+    if (showSettingsDialog) {
+        AppSettingsDialog(
+            currentLanguage = appLanguage,
+            currentFontScale = fontScaleOption,
+            onLanguageSelect = { selected ->
+                if (selected != appLanguage) {
+                    appLanguage = selected
+                    showSettingsDialog = false
+                    onLanguageChanged(selected)
+                }
+            },
+            onFontScaleSelect = { selected ->
+                fontScaleOption = selected
+                preferences.fontScaleOption = selected
+            },
+            onDismiss = { showSettingsDialog = false }
+        )
     }
 
     propertyTrack?.let { tr ->
