@@ -48,6 +48,7 @@ import com.joyee.player.BuildConfig
 import androidx.compose.ui.res.stringResource
 import com.joyee.player.R
 import com.joyee.player.data.FavoriteFolder
+import com.joyee.player.data.AppLanguage
 import com.joyee.player.data.FontScaleOption
 import com.joyee.player.data.JoyeeDatabaseHelper
 import com.joyee.player.data.PlaylistMeta
@@ -105,34 +106,73 @@ fun FavoriteFoldersDialog(
 }
 
 @Composable
-fun FontScaleDialog(
-    current: FontScaleOption,
-    onSelect: (FontScaleOption) -> Unit,
+fun AppSettingsDialog(
+    currentLanguage: AppLanguage,
+    currentFontScale: FontScaleOption,
+    onLanguageSelect: (AppLanguage) -> Unit,
+    onFontScaleSelect: (FontScaleOption) -> Unit,
     onDismiss: () -> Unit
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.font_size_title)) },
+        title = { Text(stringResource(R.string.settings)) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Column(
+                modifier = Modifier
+                    .heightIn(max = 420.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = stringResource(R.string.language),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                AppLanguage.entries.forEach { language ->
+                    val label = when (language) {
+                        AppLanguage.SYSTEM -> stringResource(R.string.language_system)
+                        AppLanguage.ENGLISH -> stringResource(R.string.language_english)
+                        AppLanguage.CHINESE -> stringResource(R.string.language_chinese)
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable { onLanguageSelect(language) }
+                            .padding(horizontal = 6.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        RadioButton(
+                            selected = language == currentLanguage,
+                            onClick = { onLanguageSelect(language) }
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(label, style = MaterialTheme.typography.bodyLarge)
+                    }
+                }
+
+                HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))
+
+                Text(
+                    text = stringResource(R.string.font_size_title),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.primary
+                )
                 FontScaleOption.entries.forEach { option ->
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(8.dp))
-                            .clickable { onSelect(option) }
+                            .clickable { onFontScaleSelect(option) }
                             .padding(horizontal = 6.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         RadioButton(
-                            selected = option == current,
-                            onClick = { onSelect(option) }
+                            selected = option == currentFontScale,
+                            onClick = { onFontScaleSelect(option) }
                         )
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "${stringResource(option.labelRes)}（${option.scale}x）",
-                            style = MaterialTheme.typography.bodyLarge
-                        )
+                        Text("${stringResource(option.labelRes)} (${option.scale}x)", style = MaterialTheme.typography.bodyLarge)
                     }
                 }
             }

@@ -20,12 +20,10 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
@@ -125,8 +123,7 @@ fun JoyeePlayerApp(
     var showSearchDialog by remember { mutableStateOf(false) }
     var showSleepTimerDialog by remember { mutableStateOf(false) }
     var showHelpDialog by remember { mutableStateOf(false) }
-    var showFontScaleDialog by remember { mutableStateOf(false) }
-    var showLanguageDialog by remember { mutableStateOf(false) }
+    var showSettingsDialog by remember { mutableStateOf(false) }
     var activeCueFile by remember { mutableStateOf<File?>(null) }
     var propertyTrack by remember { mutableStateOf<TrackItem?>(null) }
     var dirProbeJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
@@ -364,13 +361,6 @@ fun JoyeePlayerApp(
                                 }
                             )
                             DropdownMenuItem(
-                                text = { Text(stringResource(R.string.font_size, stringResource(fontScaleOption.labelRes))) },
-                                onClick = {
-                                    showOverflowMenu = false
-                                    showFontScaleDialog = true
-                                }
-                            )
-                            DropdownMenuItem(
                                 text = { Text(stringResource(R.string.help)) },
                                 onClick = {
                                     showOverflowMenu = false
@@ -378,10 +368,10 @@ fun JoyeePlayerApp(
                                 }
                             )
                             DropdownMenuItem(
-                                text = { Text(stringResource(R.string.language)) },
+                                text = { Text(stringResource(R.string.settings)) },
                                 onClick = {
                                     showOverflowMenu = false
-                                    showLanguageDialog = true
+                                    showSettingsDialog = true
                                 }
                             )
                             DropdownMenuItem(
@@ -574,63 +564,26 @@ fun JoyeePlayerApp(
         )
     }
 
-    if (showFontScaleDialog) {
-        FontScaleDialog(
-            current = fontScaleOption,
-            onSelect = { selected ->
-                fontScaleOption = selected
-                preferences.fontScaleOption = selected
-                showFontScaleDialog = false
-            },
-            onDismiss = { showFontScaleDialog = false }
-        )
-    }
-
     if (showHelpDialog) {
         HelpDialog(onDismiss = { showHelpDialog = false })
     }
 
-    if (showLanguageDialog) {
-        AlertDialog(
-            onDismissRequest = { showLanguageDialog = false },
-            title = { Text(stringResource(R.string.language)) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    AppLanguage.entries.forEach { language ->
-                        val label = when (language) {
-                            AppLanguage.SYSTEM -> stringResource(R.string.language_system)
-                            AppLanguage.ENGLISH -> stringResource(R.string.language_english)
-                            AppLanguage.CHINESE -> stringResource(R.string.language_chinese)
-                        }
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    appLanguage = language
-                                    showLanguageDialog = false
-                                    onLanguageChanged(language)
-                                }
-                                .padding(vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            RadioButton(
-                                selected = appLanguage == language,
-                                onClick = {
-                                    appLanguage = language
-                                    showLanguageDialog = false
-                                    onLanguageChanged(language)
-                                }
-                            )
-                            Text(label, modifier = Modifier.padding(start = 8.dp))
-                        }
-                    }
+    if (showSettingsDialog) {
+        AppSettingsDialog(
+            currentLanguage = appLanguage,
+            currentFontScale = fontScaleOption,
+            onLanguageSelect = { selected ->
+                if (selected != appLanguage) {
+                    appLanguage = selected
+                    showSettingsDialog = false
+                    onLanguageChanged(selected)
                 }
             },
-            confirmButton = {
-                androidx.compose.material3.TextButton(onClick = { showLanguageDialog = false }) {
-                    Text(stringResource(R.string.close))
-                }
-            }
+            onFontScaleSelect = { selected ->
+                fontScaleOption = selected
+                preferences.fontScaleOption = selected
+            },
+            onDismiss = { showSettingsDialog = false }
         )
     }
 
