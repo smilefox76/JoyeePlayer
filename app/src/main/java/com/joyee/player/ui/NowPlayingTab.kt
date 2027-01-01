@@ -55,12 +55,14 @@ import com.joyee.player.model.TrackItem
 import com.joyee.player.player.PlaybackStateHolder
 import com.joyee.player.player.PlaybackUiState
 import com.joyee.player.storage.AudioFileScanner
+import kotlinx.coroutines.delay
 import kotlin.math.abs
 
 private data class LyricLoadState(
     val isLoading: Boolean,
     val lyrics: List<LyricLine> = emptyList(),
-    val isVirtual: Boolean = false
+    val isVirtual: Boolean = false,
+    val showLoadingHint: Boolean = false
 )
 
 @Composable
@@ -100,6 +102,15 @@ fun NowPlayingTab(
             lyrics = loadedLyrics,
             isVirtual = track != null && loadedLyrics.isEmpty()
         )
+    }
+
+    LaunchedEffect(track?.id, lyricLoadState.isLoading) {
+        if (lyricLoadState.isLoading) {
+            delay(500L)
+            if (lyricLoadState.isLoading) {
+                lyricLoadState = lyricLoadState.copy(showLoadingHint = true)
+            }
+        }
     }
 
     Column(
@@ -177,6 +188,7 @@ fun NowPlayingTab(
         SyncedLyricBox(
             lyrics = lyrics,
             isLoading = lyricLoadState.isLoading,
+            showLoadingHint = lyricLoadState.showLoadingHint,
             isVirtualLyrics = lyricLoadState.isVirtual,
             virtualPoem = virtualPoem,
             onSeekTo = onSeekTo,
@@ -205,6 +217,7 @@ fun NowPlayingTab(
 private fun SyncedLyricBox(
     lyrics: List<LyricLine>,
     isLoading: Boolean,
+    showLoadingHint: Boolean,
     isVirtualLyrics: Boolean,
     virtualPoem: VirtualLyricPoem,
     onSeekTo: (Long) -> Unit,
@@ -251,12 +264,14 @@ private fun SyncedLyricBox(
                     .padding(12.dp),
                 contentAlignment = Alignment.Center
             ) {
-                Text(
-                    text = if (isLoading) "正在查找歌词…" else "暂无歌词",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                    textAlign = TextAlign.Center
-                )
+                if (!isLoading || showLoadingHint) {
+                    Text(
+                        text = if (isLoading) "正在查找歌词…" else "暂无歌词",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                        textAlign = TextAlign.Center
+                    )
+                }
             }
         } else {
             BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
